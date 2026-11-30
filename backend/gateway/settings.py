@@ -21,3 +21,4 @@ class Settings(BaseSettings):
     detector_timeout_seconds: float = 5
     detector_queue_timeout_seconds: float = 5
     max_request_bytes: int = 262144
+    trusted_proxy_cidrs: str = ""
