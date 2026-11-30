@@ -340,20 +340,21 @@ class Detector:
                 if identity not in results or results[identity].score < score:
                     results[identity] = Finding(index, start, end, category, score, recognizer)
 
-            for language in LANGUAGES:
-                for f in self.engine.analyze(
-                    text=text, language=language, entities=["EMAIL", "PHONE"], score_threshold=0.4
-                ):
-                    threshold = 0.5 if f.entity_type == "EMAIL" else 0.4
-                    start, end = _recognizer_span(text, f.start, f.end, f.entity_type)
-                    if f.score >= threshold and _boundary(text, start, end):
-                        add(
-                            start,
-                            end,
-                            f.entity_type,
-                            f.score,
-                            "email-local-v1" if f.entity_type == "EMAIL" else "phone-v1",
-                        )
+            # Both EMAIL and PHONE recognizers scan raw text with identical rules across
+            # loaded languages; a single pass avoids duplicate Presidio work without changing spans.
+            for f in self.engine.analyze(
+                text=text, language="en", entities=["EMAIL", "PHONE"], score_threshold=0.4
+            ):
+                threshold = 0.5 if f.entity_type == "EMAIL" else 0.4
+                start, end = _recognizer_span(text, f.start, f.end, f.entity_type)
+                if f.score >= threshold and _boundary(text, start, end):
+                    add(
+                        start,
+                        end,
+                        f.entity_type,
+                        f.score,
+                        "email-local-v1" if f.entity_type == "EMAIL" else "phone-v1",
+                    )
             for match in IP_CANDIDATE.finditer(text):
                 try:
                     candidate = match.group().rstrip(".")
