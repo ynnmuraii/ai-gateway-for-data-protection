@@ -5,6 +5,7 @@ import importlib.util
 import ipaddress
 import json
 import re
+from collections import OrderedDict, deque
 
 from .types import CATEGORIES, DetectorError, Finding, validate_messages
 
@@ -155,6 +156,85 @@ def _recognizer_span(text, start, end, category):
     return start, end
 
 
+_DICTIONARY_CACHE_LIMIT = 16
+
+
+class _AhoCorasick:
+    """Exact multi-pattern matcher with linear-time search over Python Unicode offsets."""
+
+    __slots__ = ("_transitions", "_fail", "_outputs")
+
+    def __init__(self, entries: list[tuple[str, str]]):
+        transitions: list[dict[str, int]] = [{}]
+        outputs: list[list[tuple[str, int]]] = [[]]
+        seen = set()
+        for category, value in entries:
+            pair = (category, value)
+            if pair in seen:
+                continue
+            seen.add(pair)
+            state = 0
+            for ch in value:
+                nxt = transitions[state].get(ch)
+                if nxt is None:
+                    nxt = len(transitions)
+                    transitions[state][ch] = nxt
+                    transitions.append({})
+                    outputs.append([])
+                state = nxt
+            outputs[state].append((category, len(value)))
+        fail = [0] * len(transitions)
+        queue: deque[int] = deque()
+        for nxt in transitions[0].values():
+            queue.append(nxt)
+        while queue:
+            state = queue.popleft()
+            for ch, nxt in transitions[state].items():
+                queue.append(nxt)
+                fallback = fail[state]
+                while fallback and ch not in transitions[fallback]:
+                    fallback = fail[fallback]
+                fail[nxt] = transitions[fallback].get(ch, 0)
+                if outputs[fail[nxt]]:
+                    outputs[nxt].extend(outputs[fail[nxt]])
+        self._transitions = transitions
+        self._fail = fail
+        self._outputs = outputs
+
+    def iter_matches(self, text: str):
+        transitions = self._transitions
+        fail = self._fail
+        outputs = self._outputs
+        state = 0
+        for end, ch in enumerate(text, 1):
+            while state and ch not in transitions[state]:
+                state = fail[state]
+            state = transitions[state].get(ch, 0)
+            if outputs[state]:
+                for category, length in outputs[state]:
+                    yield end - length, end, category
+
+
+class _DictionaryMatcher:
+    __slots__ = ("_exact", "_case_insensitive")
+
+    def __init__(self, entries: tuple[tuple[str, str, str], ...]):
+        exact = [(category, value) for category, value, mode in entries if mode == "exact"]
+        self._exact = _AhoCorasick(exact) if exact else None
+        self._case_insensitive = [
+            (category, re.compile(re.escape(value), re.IGNORECASE))
+            for category, value, mode in entries
+            if mode == "case_insensitive"
+        ]
+
+    def iter_matches(self, text: str):
+        if self._exact is not None:
+            yield from self._exact.iter_matches(text)
+        for category, pattern in self._case_insensitive:
+            for match in pattern.finditer(text):
+                yield match.start(), match.end(), category
+
+
 class Detector:
     """Immutable local RU/EN Presidio engine plus deterministic format recognizers."""
 
@@ -214,13 +294,19 @@ class Detector:
             if any(not re.fullmatch(r"\.[a-z0-9.-]+", suffix) for suffix in self.suffixes):
                 raise ValueError
             self.checksum = profile_checksum(protected_cidrs, hostname_suffixes)
+            self._dictionary_cache: OrderedDict[tuple[tuple[str, str, str], ...], _DictionaryMatcher] = (
+                OrderedDict()
+            )
         except Exception:  # noqa: BLE001 - third-party model errors must not expose sensitive diagnostics
             raise DetectorError("detector_initialization_failed") from None
 
-    def analyze(self, messages: list[dict], dictionaries: list[dict]) -> list[Finding]:
-        validate_messages(messages)
-        dictionary_patterns = []
+    def _compile_dictionaries(self, dictionaries: list[dict]) -> _DictionaryMatcher | None:
+        if not dictionaries:
+            return None
+        validated = []
         for row in dictionaries:
+            if not isinstance(row, dict):
+                raise DetectorError("invalid_dictionary")
             category, value = row.get("category"), row.get("entry_value", row.get("value"))
             mode = row.get("match_mode", "exact")
             if (
@@ -230,9 +316,21 @@ class Detector:
                 or mode not in {"exact", "case_insensitive"}
             ):
                 raise DetectorError("invalid_dictionary")
-            dictionary_patterns.append(
-                (category, re.compile(re.escape(value), re.IGNORECASE if mode == "case_insensitive" else 0))
-            )
+            validated.append((category, value, mode))
+        key = tuple(validated)
+        matcher = self._dictionary_cache.get(key)
+        if matcher is not None:
+            self._dictionary_cache.move_to_end(key)
+            return matcher
+        matcher = _DictionaryMatcher(key)
+        self._dictionary_cache[key] = matcher
+        if len(self._dictionary_cache) > _DICTIONARY_CACHE_LIMIT:
+            self._dictionary_cache.popitem(last=False)
+        return matcher
+
+    def analyze(self, messages: list[dict], dictionaries: list[dict]) -> list[Finding]:
+        validate_messages(messages)
+        dictionary_matcher = self._compile_dictionaries(dictionaries)
         results = {}
         for index, message in enumerate(messages):
             text = message["content"]
@@ -242,20 +340,21 @@ class Detector:
                 if identity not in results or results[identity].score < score:
                     results[identity] = Finding(index, start, end, category, score, recognizer)
 
-            for language in LANGUAGES:
-                for f in self.engine.analyze(
-                    text=text, language=language, entities=["EMAIL", "PHONE"], score_threshold=0.4
-                ):
-                    threshold = 0.5 if f.entity_type == "EMAIL" else 0.4
-                    start, end = _recognizer_span(text, f.start, f.end, f.entity_type)
-                    if f.score >= threshold and _boundary(text, start, end):
-                        add(
-                            start,
-                            end,
-                            f.entity_type,
-                            f.score,
-                            "email-local-v1" if f.entity_type == "EMAIL" else "phone-v1",
-                        )
+            # Both EMAIL and PHONE recognizers scan raw text with identical rules across
+            # loaded languages; a single pass avoids duplicate Presidio work without changing spans.
+            for f in self.engine.analyze(
+                text=text, language="en", entities=["EMAIL", "PHONE"], score_threshold=0.4
+            ):
+                threshold = 0.5 if f.entity_type == "EMAIL" else 0.4
+                start, end = _recognizer_span(text, f.start, f.end, f.entity_type)
+                if f.score >= threshold and _boundary(text, start, end):
+                    add(
+                        start,
+                        end,
+                        f.entity_type,
+                        f.score,
+                        "email-local-v1" if f.entity_type == "EMAIL" else "phone-v1",
+                    )
             for match in IP_CANDIDATE.finditer(text):
                 try:
                     candidate = match.group().rstrip(".")
@@ -293,8 +392,8 @@ class Detector:
                     for f in results.values()
                 ):
                     add(start, end, "ACCESS_TOKEN", 0.8, "assigned-token-v1")
-            for category, pattern in dictionary_patterns:
-                for match in pattern.finditer(text):
-                    if _boundary(text, *match.span(), hostname=category == "INTERNAL_HOSTNAME"):
-                        add(*match.span(), category, 1.0, "dictionary-v1")
+            if dictionary_matcher is not None:
+                for start, end, category in dictionary_matcher.iter_matches(text):
+                    if _boundary(text, start, end, hostname=category == "INTERNAL_HOSTNAME"):
+                        add(start, end, category, 1.0, "dictionary-v1")
         return sorted(results.values(), key=lambda f: (f.message_index, f.start, f.end, f.category))
