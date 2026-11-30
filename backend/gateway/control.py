@@ -19,6 +19,7 @@ from .security import (
     COOKIE_NAME,
     DUMMY_HASH,
     LoginLimiter,
+    client_address,
     csrf_token,
     digest,
     fail,
@@ -241,7 +242,12 @@ def login_admin(body: Login, request: Request, response: Response):
     with _limiter_init_lock:
         if not hasattr(request.app.state, "login_limiter"):
             request.app.state.login_limiter = LoginLimiter()
-    request.app.state.login_limiter.check(request.client.host if request.client else "unknown")
+    address = client_address(
+        request.client.host if request.client else None,
+        request.headers,
+        request.app.state.settings.trusted_proxy_cidrs,
+    )
+    request.app.state.login_limiter.check(address)
     with transaction(request) as connection:
         found = rows(connection, "SELECT u.id,u.username,u.display_name,u.role,c.password_hash FROM users u "
                      "JOIN admin_credentials c ON u.id=c.user_id WHERE u.username=:name AND u.enabled AND u.role='admin' "

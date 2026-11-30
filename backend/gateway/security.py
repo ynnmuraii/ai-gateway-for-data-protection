@@ -2,10 +2,12 @@
 import base64
 import hashlib
 import hmac
+import ipaddress
 import secrets
 import threading
 import time
 from collections import deque
+from functools import lru_cache
 from urllib.parse import urlsplit
 
 from argon2 import PasswordHasher
@@ -80,6 +82,42 @@ def same_origin(headers, expected: str):
             fail(403, "invalid_origin")
     elif origin(headers.get("referer", "")) != target:
         fail(403, "invalid_origin")
+
+
+@lru_cache(maxsize=16)
+def _trusted_networks(cidrs: str) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+    networks = []
+    for entry in cidrs.split(","):
+        value = entry.strip()
+        if not value:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(value, strict=False))
+        except ValueError:
+            continue
+    return tuple(networks)
+
+
+def client_address(remote_host: str | None, headers, trusted_proxy_cidrs: str = "") -> str:
+    """Resolve client IP for login throttling; trust X-Real-IP only from configured proxy CIDRs."""
+    if not remote_host:
+        return "unknown"
+    networks = _trusted_networks(trusted_proxy_cidrs)
+    if networks:
+        try:
+            peer = ipaddress.ip_address(remote_host)
+        except ValueError:
+            return remote_host
+        if any(peer in network for network in networks):
+            values = headers.getlist("x-real-ip") if hasattr(headers, "getlist") else (
+                [headers["x-real-ip"]] if "x-real-ip" in headers else []
+            )
+            if len(values) == 1:
+                try:
+                    return str(ipaddress.ip_address(values[0].strip()))
+                except ValueError:
+                    pass
+    return remote_host
 
 
 class LoginLimiter:

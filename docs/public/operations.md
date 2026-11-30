@@ -83,3 +83,5 @@ docker compose --env-file .env.compose up -d --wait
 В тестовом деплое TLS терминирует host nginx с существующим Let's Encrypt-сертификатом. Ansible управляет `/etc/nginx/sites-available/confidential-ai-gateway.conf` и не выпускает сертификаты. Caddy внутри compose остаётся на loopback как внутренний маршрутизатор/фильтр: host nginx проксирует в него `/admin/` и `/`.
 
 Compose публикует только loopback-порты. Caddy закрывает браузерный `/v1`, фильтрует небезопасные пути Open WebUI и удаляет `X-OpenWebUI-*`; nginx дополнительно закрывает `/v1` и вырезает те же identity-заголовки. API `/v1` доступен только внутри Docker-сети, роль PostgreSQL runtime не владеет схемой и не выполняет DDL.
+
+Host nginx ограничивает частоту попыток входа на `/admin/api/auth/login` (`limit_req`, 429 по `$binary_remote_addr`) и перезаписывает `X-Real-IP`. В production-шаблоне Ansible задаётся `GATEWAY_TRUSTED_PROXY_CIDRS`, чтобы внутренний `LoginLimiter` также разделял бакеты по реальному IP клиента; в локальном Compose без nginx этот параметр по умолчанию пуст и не доверяет внешним заголовкам `X-Real-IP`.
