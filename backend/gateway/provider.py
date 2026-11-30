@@ -32,9 +32,15 @@ class PinnedTransport(httpx.AsyncBaseTransport):
         if not addresses or any(not ipaddress.ip_address(address).is_global for address in addresses):
             raise GatewayError(502, "provider_error")
         request.headers["Host"] = host
-        request.url = request.url.copy_with(host=addresses[0])
         request.extensions["sni_hostname"] = host
-        return await self.inner.handle_async_request(request)
+        last_error = None
+        for address in addresses:
+            request.url = request.url.copy_with(host=address)
+            try:
+                return await self.inner.handle_async_request(request)
+            except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+                last_error = exc
+        raise last_error
 
     async def aclose(self):
         await self.inner.aclose()
