@@ -747,10 +747,32 @@ AUDIT_COLUMNS = "id,request_id,occurred_at,integration_id,user_id,policy_version
 RETAINED = "occurred_at >= now() - ((SELECT retention_days FROM audit_retention_settings WHERE singleton) * interval '1 day')"
 
 
-def audit_details(connection, event):
-    event["findings"] = rows(connection, "SELECT category,action,finding_count AS count FROM audit_findings WHERE audit_event_id=:id ORDER BY category,action", {"id": event["id"]})
-    event["states"] = rows(connection, "SELECT sequence,state,occurred_at,safe_error_code FROM audit_event_states WHERE audit_event_id=:id ORDER BY sequence", {"id": event["id"]})
-    return event
+def attach_audit_details(connection, events):
+    if not events:
+        return []
+    ids = [event["id"] for event in events]
+    findings_by_event = {event_id: [] for event_id in ids}
+    for row in rows(
+        connection,
+        "SELECT audit_event_id,category,action,finding_count AS count FROM audit_findings "
+        "WHERE audit_event_id = ANY(:ids) ORDER BY audit_event_id,category,action",
+        {"ids": ids},
+    ):
+        event_id = row.pop("audit_event_id")
+        findings_by_event[event_id].append(row)
+    states_by_event = {event_id: [] for event_id in ids}
+    for row in rows(
+        connection,
+        "SELECT audit_event_id,sequence,state,occurred_at,safe_error_code FROM audit_event_states "
+        "WHERE audit_event_id = ANY(:ids) ORDER BY audit_event_id,sequence",
+        {"ids": ids},
+    ):
+        event_id = row.pop("audit_event_id")
+        states_by_event[event_id].append(row)
+    for event in events:
+        event["findings"] = findings_by_event[event["id"]]
+        event["states"] = states_by_event[event["id"]]
+    return events
 
 
 def time_range(from_time, to_time):
@@ -791,8 +813,7 @@ def list_audit(request: Request, admin: Admin, limit: int = Query(50, ge=1, le=1
     with transaction(request) as connection:
         connection.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
         result = rows(connection, "SELECT " + AUDIT_COLUMNS + " FROM audit_events WHERE " + " AND ".join(clauses) + " ORDER BY occurred_at DESC,id DESC LIMIT :limit", params)
-        # ponytail: at most 100 events; batch child reads if audit latency warrants it.
-        items = [audit_details(connection, event) for event in result[:limit]]
+        items = attach_audit_details(connection, result[:limit])
     next_cursor = encode_cursor("audit", f'{items[-1]["occurred_at"].isoformat()}|{items[-1]["id"]}') if len(result) > limit else None
     return {"items": items, "next_cursor": next_cursor}
 
