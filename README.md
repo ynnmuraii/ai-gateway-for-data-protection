@@ -97,7 +97,7 @@ Merge PR сам по себе не деплоит, если в сообщени�
 
 Ansible не устанавливает Docker, nginx, пакеты или сертификаты. Отдельного bootstrap-шага нет: если Docker Compose, git или nginx отсутствуют, деплой упадёт на preflight. Playbook проверяет окружение, создаёт рабочие каталоги, обновляет код, генерирует `.env`, делает backup БД, поднимает compose и обновляет nginx site.
 
-`deploy/ansible/inventory.yml` содержит только адрес и пользователя. Приватный ключ не лежит в inventory: workflow загружает его из `DEPLOY_SSH_KEY` в `ssh-agent`, а Ansible подхватывает агент автоматически. Сейчас inventory настроен на `root`; если переключать на `tech_user`, его публичный ключ должен быть в `/home/tech_user/.ssh/authorized_keys`, а в inventory нужно поменять `ansible_user`.
+`deploy/ansible/inventory.yml` содержит только адрес и пользователя. Приватный ключ не лежит в inventory: workflow загружает его из `DEPLOY_SSH_KEY` в `ssh-agent`, а Ansible подхватывает агент автоматически. Сейчас inventory настроен на `tech_user` (с публичным ключом в `/home/tech_user/.ssh/authorized_keys` и `sudo` без пароля); при смене пользователя нужно обновить `ansible_user` в inventory.
 
 ### Переменные
 
