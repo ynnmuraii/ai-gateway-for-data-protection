@@ -15,6 +15,7 @@ from gateway.detection.analyzer import previous_profile_checksums, profile_check
 from gateway.security import digest
 from gateway.settings import Settings
 from sqlalchemy import create_engine, text
+from sqlalchemy import event as sa_event
 from sqlalchemy.exc import DBAPIError
 
 
@@ -426,3 +427,75 @@ def test_runtime_role_cannot_mutate_history_profiles_or_triggers(environment):
             if conn.execute(text("SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname=:role)"), {"role": role}).scalar_one():
                 conn.exec_driver_sql(f'DROP OWNED BY "{role}"')
                 conn.exec_driver_sql(f'DROP ROLE "{role}"')
+
+
+def test_audit_listing_batches_child_queries_without_n_plus_one(environment):
+    client, engine, initial = environment
+    login(client)
+    expected_findings = {}
+    with engine.begin() as conn:
+        identity = conn.execute(
+            text("SELECT id FROM external_identities WHERE user_id=:id"),
+            {"id": uuid.UUID(initial["user_id"])},
+        ).scalar_one()
+        for index in range(10):
+            event_id = uuid.uuid4()
+            conn.execute(
+                text(
+                    "INSERT INTO audit_events(id,request_id,occurred_at,external_identity_id,integration_id,"
+                    "user_id,policy_version_id,provider_config_revision,provider_label,state,decision,"
+                    "request_bytes,message_count,duration_ms) "
+                    "VALUES (:id,:request,now()-(:minutes * interval '1 minute'),:identity,:integration,:user,"
+                    ":policy,1,'Local simulator','completed','MASK',100,1,10)"
+                ),
+                {
+                    "id": event_id,
+                    "request": uuid.uuid4(),
+                    "minutes": index,
+                    "identity": identity,
+                    "integration": uuid.UUID(initial["integration_id"]),
+                    "user": uuid.UUID(initial["user_id"]),
+                    "policy": uuid.UUID(initial["policy_version_id"]),
+                },
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO audit_event_states(audit_event_id,sequence,state) "
+                    "VALUES (:id,1,'forwarding_intent'),(:id,2,'completed')"
+                ),
+                {"id": event_id},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO audit_findings(audit_event_id,category,action,finding_count) "
+                    "VALUES (:id,'EMAIL','MASK',:email_count),(:id,'IP_ADDRESS','MASK',1)"
+                ),
+                {"id": event_id, "email_count": index + 1},
+            )
+            expected_findings[str(event_id)] = [
+                {"category": "EMAIL", "action": "MASK", "count": index + 1},
+                {"category": "IP_ADDRESS", "action": "MASK", "count": 1},
+            ]
+
+    def count_queries(limit):
+        queries = []
+
+        def record_query(_conn, _cursor, statement, *_args):
+            queries.append(statement)
+
+        sa_event.listen(engine, "before_cursor_execute", record_query)
+        try:
+            response = client.get("/admin/api/audit", params={"limit": limit})
+        finally:
+            sa_event.remove(engine, "before_cursor_execute", record_query)
+        assert response.status_code == 200
+        return response.json(), len(queries)
+
+    small_page, small_queries = count_queries(2)
+    full_page, full_queries = count_queries(10)
+    assert len(small_page["items"]) == 2
+    assert len(full_page["items"]) == 10
+    assert small_queries == full_queries
+    for item in full_page["items"]:
+        assert item["findings"] == expected_findings[item["id"]]
+        assert [entry["state"] for entry in item["states"]] == ["forwarding_intent", "completed"]
