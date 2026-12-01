@@ -7,6 +7,7 @@ export function setSession(session: Session | null) {
 const messages: Record<string, string> = {
   invalid_credentials: "Неверное имя пользователя или пароль.",
   authentication_required: "Войдите в систему, чтобы продолжить.",
+  invalid_session: "Сессия завершилась. Войдите снова.",
   csrf_invalid:
     "Проверка сессии не пройдена. Обновите страницу и повторите действие.",
   invalid_csrf:
@@ -21,10 +22,19 @@ const messages: Record<string, string> = {
     "Другой администратор изменил конфигурацию. Обновите данные перед повторным сохранением.",
   policy_blocked: "Запрос заблокирован политикой.",
   rate_limit_exceeded: "Слишком много попыток. Повторите позже.",
+  request_limit_reached:
+    "Превышен лимит одновременных запросов. Повторите позже.",
   detector_timeout: "Проверка заняла слишком много времени. Повторите позже.",
+  detector_queue_full: "Очередь проверки переполнена. Повторите позже.",
+  detector_queue_timeout:
+    "Ожидание проверки заняло слишком много времени. Повторите позже.",
+  detector_not_ready: "Сервис проверки ещё не готов. Повторите позже.",
   detector_unavailable: "Сервис проверки временно недоступен.",
   detector_failure: "Проверка не завершена. Повторите позже.",
   audit_unavailable: "Журнал временно недоступен.",
+  database_unavailable: "Локальная база данных временно недоступна.",
+  required_storage_unavailable: "Локальная база данных временно недоступна.",
+  service_unavailable: "Сервис временно недоступен. Повторите позже.",
   not_found: "Запись не найдена. Обновите список.",
   immutable_version: "Опубликованная версия недоступна для редактирования.",
   unpublished_dictionary: "Сначала опубликуйте подключаемые словари.",
@@ -39,7 +49,7 @@ const messages: Record<string, string> = {
   detector_profile_mismatch: "Профиль детектора не установлен. Обновите список и выберите доступную версию.",
   admin_role_required: "Пароль можно задать только администратору.",
   last_admin: "Нельзя отключить последнего активного администратора.",
-  payload_too_large: "Превышен допустимый размер данных.",
+  request_too_large: "Превышен допустимый размер данных.",
 };
 export class ApiError extends Error {
   constructor(
