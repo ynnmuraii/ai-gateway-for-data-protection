@@ -119,4 +119,25 @@ describe("admin transport security", () => {
       "?cursor=unsafe%26x%3D1&limit=25",
     );
   });
+  it("maps backend limit, storage and payload error codes to localized messages", async () => {
+    const cases: [number, string, string][] = [
+      [413, "request_too_large", "Превышен допустимый размер данных."],
+      [429, "request_limit_reached", "Превышен лимит одновременных запросов. Повторите позже."],
+      [429, "detector_queue_full", "Очередь проверки переполнена. Повторите позже."],
+      [503, "detector_queue_timeout", "Ожидание проверки заняло слишком много времени. Повторите позже."],
+      [503, "required_storage_unavailable", "Локальная база данных временно недоступна."],
+      [401, "invalid_session", "Сессия завершилась. Войдите снова."],
+    ];
+    for (const [status, code, expected] of cases) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(
+          new Response(JSON.stringify({ error: { code, message: "raw" } }), { status }),
+        ),
+      );
+      const error = await api("/auth/me").catch((e) => e);
+      expect(error).toBeInstanceOf(ApiError);
+      expect(errorMessage(error)).toBe(expected);
+    }
+  });
 });
