@@ -306,7 +306,7 @@ def test_sprint1_upgrade_preserves_published_records_and_rejects_legacy_rollback
     active = snapshot(engine)
     assert str(active["policy"]["id"]) == result["policy_version_id"]
     assert active["actions"]["API_KEY"] == "ALLOW"
-    assert active["dictionaries"] == [{"category": "INTERNAL_HOSTNAME", "entry_value": "build.corp"}]
+    assert active["dictionaries"] == [{"category": "INTERNAL_HOSTNAME", "entry_value": "build.corp", "match_mode": "exact"}]
     with engine.connect() as conn:
         assert conn.execute(text("SELECT row_to_json(d) FROM detector_profile_versions d WHERE version=1")).all() == old_profiles
         assert conn.execute(text("SELECT row_to_json(p) FROM policy_versions p WHERE id=:id"), {"id": old_policy_id}).scalar_one() == old_policy
@@ -499,3 +499,38 @@ def test_audit_listing_batches_child_queries_without_n_plus_one(environment):
     for item in full_page["items"]:
         assert item["findings"] == expected_findings[item["id"]]
         assert [entry["state"] for entry in item["states"]] == ["forwarding_intent", "completed"]
+
+
+def test_dictionary_match_mode_persists_and_snapshots_for_detection(environment):
+    from gateway.audit import snapshot
+
+    client, engine, _initial = environment
+    headers = login(client)
+    created = client.post(
+        "/admin/api/dictionary-versions",
+        headers=headers,
+        json={
+            "name": "HostsCI",
+            "entries": [
+                {"category": "INTERNAL_HOSTNAME", "value": "vault.acme.local", "match_mode": "case_insensitive"},
+                {"category": "API_KEY", "value": "EXACT-TOKEN-01"},
+            ],
+        },
+    )
+    assert created.status_code == 201, created.text
+    dictionary = created.json()
+    assert {e["value"]: e["match_mode"] for e in dictionary["entries"]} == {
+        "vault.acme.local": "case_insensitive",
+        "EXACT-TOKEN-01": "exact",
+    }
+    assert client.post(f"/admin/api/dictionary-versions/{dictionary['id']}/publish", headers=headers).status_code == 200
+    draft = client.post("/admin/api/policy-versions", headers=headers, json={}).json()
+    payload = {key: draft[key] for key in ("rules", "detector_profile_version")} | {
+        "dictionary_version_ids": [dictionary["id"]]
+    }
+    assert client.put(f"/admin/api/policy-versions/{draft['id']}", headers=headers, json=payload).status_code == 200
+    snap = snapshot(engine, uuid.UUID(draft["id"]))
+    assert {row["entry_value"]: row["match_mode"] for row in snap["dictionaries"]} == {
+        "vault.acme.local": "case_insensitive",
+        "EXACT-TOKEN-01": "exact",
+    }

@@ -32,6 +32,7 @@ router = APIRouter(prefix="/admin/api", tags=["Administration"])
 _limiter_init_lock = threading.Lock()
 Role = Literal["admin", "user"]
 Action = Literal["ALLOW", "MASK", "BLOCK"]
+MatchMode = Literal["exact", "case_insensitive"]
 Category = Literal["API_KEY", "ACCESS_TOKEN", "JWT", "EMAIL", "PHONE", "IP_ADDRESS", "INTERNAL_HOSTNAME"]
 AuditState = Literal["received", "detected", "blocked", "detector_error", "rejected", "forwarding_intent", "completed", "partial", "provider_error", "client_cancelled", "unknown"]
 WireUUID = Annotated[uuid.UUID, Field(strict=False)]
@@ -137,6 +138,7 @@ class ActivatePolicy(DTO):
 class Entry(DTO):
     category: Category
     value: str = Field(min_length=1, max_length=2048)
+    match_mode: MatchMode = "exact"
 
 
 class UpdateDictionary(DTO):
@@ -640,14 +642,15 @@ def list_activations(request: Request, admin: Admin, limit: int = Query(50, ge=1
 def get_dictionary(connection, dictionary_id, entries=True):
     dictionary = one(connection, DICTIONARY_SELECT + "WHERE d.id=:id", {"id": dictionary_id})
     if entries:
-        dictionary["entries"] = rows(connection, "SELECT category,entry_value AS value FROM dictionary_entries "
+        dictionary["entries"] = rows(connection, "SELECT category,entry_value AS value,match_mode FROM dictionary_entries "
                                      "WHERE dictionary_version_id=:id ORDER BY category,entry_value", {"id": dictionary_id})
     return dictionary
 
 
 def insert_entries(connection, dictionary_id, entries):
     if entries:
-        connection.execute(text("INSERT INTO dictionary_entries(id,dictionary_version_id,category,entry_value) VALUES (:id,:dictionary,:category,:value)"),
+        connection.execute(text("INSERT INTO dictionary_entries(id,dictionary_version_id,category,entry_value,match_mode) "
+                                "VALUES (:id,:dictionary,:category,:value,:match_mode)"),
                            [{"id": uuid.uuid4(), "dictionary": dictionary_id} | entry.model_dump() for entry in entries])
 
 

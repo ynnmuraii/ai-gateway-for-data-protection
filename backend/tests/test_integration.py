@@ -514,3 +514,35 @@ def test_s2_storage_unavailable_before_authentication_never_reaches_provider(sys
     assert not system.calls
     assert "synthetic-storage-secret-canary" not in response.text + caplog.text
     assert "synthetic-request-canary" not in response.text + caplog.text
+
+
+def test_case_insensitive_dictionary_entry_masks_mixed_case_in_chat(system):
+    h = admin_headers(system)
+    dictionary = system.client.post(
+        "/admin/api/dictionary-versions",
+        headers=h,
+        json={
+            "name": "CaseInsensitiveHosts",
+            "entries": [
+                {"category": "INTERNAL_HOSTNAME", "value": "billing.corp.net", "match_mode": "case_insensitive"}
+            ],
+        },
+    ).json()
+    assert system.client.post(f"/admin/api/dictionary-versions/{dictionary['id']}/publish", headers=h).status_code == 200
+    draft = system.client.post("/admin/api/policy-versions", headers=h, json={}).json()
+    payload = {key: draft[key] for key in ("rules", "detector_profile_version")} | {
+        "dictionary_version_ids": [dictionary["id"]]
+    }
+    assert system.client.put(f"/admin/api/policy-versions/{draft['id']}", headers=h, json=payload).status_code == 200
+    assert system.client.post(f"/admin/api/policy-versions/{draft['id']}/publish", headers=h).status_code == 200
+    active = system.client.get("/admin/api/active-policy")
+    assert system.client.put(
+        "/admin/api/active-policy",
+        headers=h | {"If-Match": active.headers["etag"]},
+        json={"policy_version_id": draft["id"]},
+    ).status_code == 200
+    response = post(system, "Check Billing.Corp.NET status")
+    assert response.status_code == 200, response.text
+    sent = system.calls[-1].content.decode()
+    assert "Billing.Corp.NET" not in sent
+    assert "[INTERNAL_HOSTNAME_" in sent

@@ -4,6 +4,7 @@ import {
   actionLabels,
   categories,
   categoryLabels,
+  matchModeLabels,
   type Action,
   type Activation,
   type ActivePolicy,
@@ -11,8 +12,8 @@ import {
   type DictionarySummary,
   type DetectorProfile,
   type Entry,
+  type MatchMode,
   type Page,
-  type Policy,
   type PolicySummary,
   type Rule,
 } from "../types";
@@ -569,7 +570,7 @@ function NewDictionary({
 }) {
   const [name, setName] = useState("");
   const [entries, setEntries] = useState<Entry[]>([
-    { category: "INTERNAL_HOSTNAME", value: "" },
+    { category: "INTERNAL_HOSTNAME", value: "", match_mode: "exact" },
   ]);
   const task = useTask();
   return (
@@ -755,7 +756,7 @@ function EntriesEditor({
             onClick={() => {
               onChange([
                 ...entries,
-                { category: "INTERNAL_HOSTNAME", value: "" },
+                { category: "INTERNAL_HOSTNAME", value: "", match_mode: "exact" },
               ]);
               setSearch("");
               setPage(Math.floor(entries.length / limit));
@@ -815,6 +816,29 @@ function EntriesEditor({
                     )
                   }
                 />
+                <select
+                  className="entry-mode"
+                  aria-label={`Режим совпадения ${index + 1}`}
+                  value={entry.match_mode ?? "exact"}
+                  disabled={disabled}
+                  onFocus={() => setEditingIndex(index)}
+                  onBlur={() => setEditingIndex(undefined)}
+                  onChange={(e) =>
+                    onChange(
+                      entries.map((item, i) =>
+                        i === index
+                          ? { ...item, match_mode: e.target.value as MatchMode }
+                          : item,
+                      ),
+                    )
+                  }
+                >
+                  {(["exact", "case_insensitive"] as MatchMode[]).map((mode) => (
+                    <option key={mode} value={mode}>
+                      {matchModeLabels[mode]}
+                    </option>
+                  ))}
+                </select>
                 {!disabled && (
                   <button
                     className="icon-button"
