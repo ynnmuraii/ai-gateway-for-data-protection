@@ -98,9 +98,15 @@ export interface Activation {
   actor_user_id: string;
   occurred_at: string;
 }
+export type MatchMode = "exact" | "case_insensitive";
+export const matchModeLabels: Record<MatchMode, string> = {
+  exact: "Точное",
+  case_insensitive: "Без регистра",
+};
 export interface Entry {
   category: Category;
   value: string;
+  match_mode?: MatchMode;
 }
 export interface DictionarySummary {
   id: string;

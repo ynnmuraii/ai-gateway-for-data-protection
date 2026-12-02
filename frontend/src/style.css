@@ -215,6 +215,7 @@ td small {display: block; font-size: 11px; margin-top: 4px;}
 .dictionary-entries {display: flex; flex-direction: column; gap: 10px;}
 .entry-row {display: flex; gap: 8px; align-items: center;}
 .entry-row select {width: 180px; flex-shrink: 0; font-size: 12px;}
+.entry-row select.entry-mode {width: 132px;}
 .entry-row input {font-size: 12px;}
 .status-label {font-size: 12px; color: #aaa;}
 .status-label.enabled {color: #a7d5b8;}
