@@ -1,6 +1,9 @@
 """Same-origin administrator API. Published snapshots remain guarded by PostgreSQL."""
 import base64
+import csv
 import hmac
+import io
+import json
 import re
 import secrets
 import threading
@@ -33,6 +36,7 @@ _limiter_init_lock = threading.Lock()
 Role = Literal["admin", "user"]
 Action = Literal["ALLOW", "MASK", "BLOCK"]
 MatchMode = Literal["exact", "case_insensitive"]
+ExportFormat = Literal["csv", "jsonl"]
 Category = Literal["API_KEY", "ACCESS_TOKEN", "JWT", "EMAIL", "PHONE", "IP_ADDRESS", "INTERNAL_HOSTNAME"]
 AuditState = Literal["received", "detected", "blocked", "detector_error", "rejected", "forwarding_intent", "completed", "partial", "provider_error", "client_cancelled", "unknown"]
 WireUUID = Annotated[uuid.UUID, Field(strict=False)]
@@ -785,23 +789,65 @@ def time_range(from_time, to_time):
         fail(400, "invalid_time_range", "The start must be earlier than the end.")
 
 
-@router.get("/audit")
-def list_audit(request: Request, admin: Admin, limit: int = Query(50, ge=1, le=100), cursor: str | None = None,
-               from_time: Annotated[datetime | None, Query(alias="from")] = None,
-               to_time: Annotated[datetime | None, Query(alias="to")] = None,
-               state: AuditState | None = None, decision: Action | None = None, user_id: uuid.UUID | None = None,
-               category: Category | None = None):
+AUDIT_EXPORT_FIELDS = (
+    "id",
+    "request_id",
+    "occurred_at",
+    "user_id",
+    "integration_id",
+    "policy_version_id",
+    "provider_config_revision",
+    "provider_label",
+    "decision",
+    "state",
+    "model",
+    "stream",
+    "output_chunks_forwarded",
+    "request_bytes",
+    "message_count",
+    "duration_ms",
+    "first_byte_ms",
+    "provider_http_status",
+    "safe_error_code",
+)
+
+
+def _audit_filters(from_time, to_time, state, decision, user_id, category):
     time_range(from_time, to_time)
-    clauses, params = [RETAINED], {"limit": limit + 1}
-    for value, name, clause in ((from_time, "from", "occurred_at>=:from"), (to_time, "to", "occurred_at<:to"),
-                                (state, "state", "state=:state"), (decision, "decision", "decision=:decision"),
-                                (user_id, "user", "user_id=:user")):
+    clauses, params = [RETAINED], {}
+    for value, name, clause in (
+        (from_time, "from", "occurred_at>=:from"),
+        (to_time, "to", "occurred_at<:to"),
+        (state, "state", "state=:state"),
+        (decision, "decision", "decision=:decision"),
+        (user_id, "user", "user_id=:user"),
+    ):
         if value is not None:
             clauses.append(clause)
             params[name] = value
     if category is not None:
         clauses.append("EXISTS (SELECT 1 FROM audit_findings f WHERE f.audit_event_id=audit_events.id AND f.category=:category)")
         params["category"] = category
+    return clauses, params
+
+
+def _csv_cell(value):
+    if value is None:
+        return ""
+    text_value = value.isoformat() if isinstance(value, datetime) else str(value)
+    if text_value and text_value[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + text_value
+    return text_value
+
+
+@router.get("/audit")
+def list_audit(request: Request, admin: Admin, limit: int = Query(50, ge=1, le=100), cursor: str | None = None,
+               from_time: Annotated[datetime | None, Query(alias="from")] = None,
+               to_time: Annotated[datetime | None, Query(alias="to")] = None,
+               state: AuditState | None = None, decision: Action | None = None, user_id: uuid.UUID | None = None,
+               category: Category | None = None):
+    clauses, params = _audit_filters(from_time, to_time, state, decision, user_id, category)
+    params["limit"] = limit + 1
     decoded = cursor_value(cursor, "audit")
     if decoded:
         try:
@@ -819,6 +865,53 @@ def list_audit(request: Request, admin: Admin, limit: int = Query(50, ge=1, le=1
         items = attach_audit_details(connection, result[:limit])
     next_cursor = encode_cursor("audit", f'{items[-1]["occurred_at"].isoformat()}|{items[-1]["id"]}') if len(result) > limit else None
     return {"items": items, "next_cursor": next_cursor}
+
+
+@router.get("/audit/export")
+def export_audit(
+    request: Request,
+    admin: Admin,
+    export_format: Annotated[ExportFormat, Query(alias="format")] = "csv",
+    limit: int = Query(1000, ge=1, le=5000),
+    from_time: Annotated[datetime | None, Query(alias="from")] = None,
+    to_time: Annotated[datetime | None, Query(alias="to")] = None,
+    state: AuditState | None = None,
+    decision: Action | None = None,
+    user_id: uuid.UUID | None = None,
+    category: Category | None = None,
+):
+    clauses, params = _audit_filters(from_time, to_time, state, decision, user_id, category)
+    params["limit"] = limit
+    with transaction(request) as connection:
+        connection.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
+        result = rows(
+            connection,
+            "SELECT " + AUDIT_COLUMNS + " FROM audit_events WHERE " + " AND ".join(clauses) + " ORDER BY occurred_at DESC,id DESC LIMIT :limit",
+            params,
+        )
+        items = attach_audit_details(connection, result)
+    if export_format == "jsonl":
+        payload = "\n".join(json.dumps(item, default=str, ensure_ascii=False) for item in items)
+        if payload:
+            payload += "\n"
+        media_type = "application/x-ndjson; charset=utf-8"
+    else:
+        buffer = io.StringIO()
+        writer = csv.writer(buffer)
+        writer.writerow([*AUDIT_EXPORT_FIELDS, "findings"])
+        for item in items:
+            summary = ";".join(f'{f["category"]}:{f["action"]}:{f["count"]}' for f in item["findings"])
+            writer.writerow([*(_csv_cell(item.get(field)) for field in AUDIT_EXPORT_FIELDS), _csv_cell(summary)])
+        payload = buffer.getvalue()
+        media_type = "text/csv; charset=utf-8"
+    return Response(
+        content=payload,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="audit-export.{export_format}"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.get("/statistics")
