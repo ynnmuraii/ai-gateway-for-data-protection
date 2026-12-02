@@ -534,3 +534,75 @@ def test_dictionary_match_mode_persists_and_snapshots_for_detection(environment)
         "vault.acme.local": "case_insensitive",
         "EXACT-TOKEN-01": "exact",
     }
+
+
+def test_audit_export_csv_and_jsonl_respects_filters_retention_and_sanitizes_formulas(environment):
+    import csv
+    import io
+    import json
+
+    client, engine, initial = environment
+    assert client.get("/admin/api/audit/export").status_code == 401
+    login(client)
+    with engine.begin() as conn:
+        identity = conn.execute(
+            text("SELECT id FROM external_identities WHERE user_id=:id"),
+            {"id": uuid.UUID(initial["user_id"])},
+        ).scalar_one()
+        for days, label, decision, category in (
+            (0, "=SUM(A1:A2)", "BLOCK", "JWT"),
+            (1, "SafeProvider", "MASK", "EMAIL"),
+            (45, "ExpiredProvider", "BLOCK", "JWT"),
+        ):
+            event_id = uuid.uuid4()
+            conn.execute(
+                text(
+                    "INSERT INTO audit_events(id,request_id,occurred_at,external_identity_id,integration_id,"
+                    "user_id,policy_version_id,provider_config_revision,provider_label,state,decision,"
+                    "request_bytes,message_count,duration_ms) "
+                    "VALUES (:id,:request,now()-(:days * interval '1 day'),:identity,:integration,:user,"
+                    ":policy,1,:label,:state,:decision,100,1,10)"
+                ),
+                {
+                    "id": event_id,
+                    "request": uuid.uuid4(),
+                    "days": days,
+                    "identity": identity,
+                    "integration": uuid.UUID(initial["integration_id"]),
+                    "user": uuid.UUID(initial["user_id"]),
+                    "policy": uuid.UUID(initial["policy_version_id"]),
+                    "label": label,
+                    "state": "blocked" if decision == "BLOCK" else "completed",
+                    "decision": decision,
+                },
+            )
+            conn.execute(
+                text("INSERT INTO audit_event_states(audit_event_id,sequence,state) VALUES (:id,1,:state)"),
+                {"id": event_id, "state": "blocked" if decision == "BLOCK" else "completed"},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO audit_findings(audit_event_id,category,action,finding_count) "
+                    "VALUES (:id,:category,:decision,1)"
+                ),
+                {"id": event_id, "category": category, "decision": decision},
+            )
+
+    csv_resp = client.get("/admin/api/audit/export", params={"format": "csv"})
+    assert csv_resp.status_code == 200
+    assert csv_resp.headers["cache-control"] == "no-store"
+    assert 'attachment; filename="audit-export.csv"' in csv_resp.headers["content-disposition"]
+    parsed = list(csv.DictReader(io.StringIO(csv_resp.text)))
+    assert len(parsed) == 2
+    assert parsed[0]["provider_label"] == "'=SUM(A1:A2)"
+    assert parsed[0]["findings"] == "JWT:BLOCK:1"
+    assert "external_identity_id" not in parsed[0]
+
+    jsonl_resp = client.get("/admin/api/audit/export", params={"format": "jsonl", "decision": "MASK"})
+    assert jsonl_resp.status_code == 200
+    assert 'attachment; filename="audit-export.jsonl"' in jsonl_resp.headers["content-disposition"]
+    records = [json.loads(line) for line in jsonl_resp.text.strip().splitlines()]
+    assert len(records) == 1
+    assert records[0]["provider_label"] == "SafeProvider"
+    assert records[0]["findings"] == [{"category": "EMAIL", "action": "MASK", "count": 1}]
+    assert "external_identity_id" not in records[0]
