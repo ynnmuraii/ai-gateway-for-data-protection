@@ -47,7 +47,7 @@ def snapshot(engine, policy_id=None):
                 raise GatewayError(503, "configuration_not_ready")
             entries = (
                 conn.execute(
-                    text("""SELECT e.category,e.entry_value FROM dictionary_entries e
+                    text("""SELECT e.category,e.entry_value,e.match_mode FROM dictionary_entries e
                 JOIN policy_dictionaries p ON p.dictionary_version_id=e.dictionary_version_id
                 WHERE p.policy_version_id=:id ORDER BY e.id"""),
                     {"id": policy["id"]},
