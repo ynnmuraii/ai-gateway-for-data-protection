@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { api, query } from "../api";
+import { api, downloadText, query } from "../api";
 import { Icon } from "../Icons";
 import {
   actionLabels,
@@ -170,7 +170,28 @@ export function Audit() {
   const [cursors, setCursors] = useState<string[]>([]);
   const [selected, setSelected] = useState<AuditEvent>();
   const [validation, setValidation] = useState("");
+  const exportTask = useTask();
   const cursor = cursors[cursors.length - 1];
+  const exportAudit = (format: "csv" | "jsonl") =>
+    exportTask.run(async () => {
+      const content = await downloadText(
+        "/audit/export" + query({ ...applied, format }),
+      );
+      const blob = new Blob([content], {
+        type: format === "csv" ? "text/csv;charset=utf-8" : "application/x-ndjson;charset=utf-8",
+      });
+      const url = URL.createObjectURL(blob);
+      try {
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `audit-export.${format}`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    });
   const resource = useResource(
     () =>
       api<Page<AuditEvent>>(
@@ -281,11 +302,30 @@ export function Audit() {
       <Panel
         title="События"
         actions={
-          <button className="secondary" onClick={resource.reload}>
-            Обновить
-          </button>
+          <div className="actions">
+            <button
+              type="button"
+              className="secondary"
+              disabled={exportTask.busy}
+              onClick={() => exportAudit("csv")}
+            >
+              Экспорт CSV
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              disabled={exportTask.busy}
+              onClick={() => exportAudit("jsonl")}
+            >
+              Экспорт JSONL
+            </button>
+            <button className="secondary" onClick={resource.reload}>
+              Обновить
+            </button>
+          </div>
         }
       >
+        <ErrorBox error={exportTask.error} />
         <Resource resource={resource}>
           {resource.data?.items.length ? (
             <div className="table-wrap">
