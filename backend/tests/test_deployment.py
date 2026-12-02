@@ -118,7 +118,7 @@ def test_live_probe_accepts_initial_null_stream_delta_and_cleans_up_chat():
 def test_nginx_template_rate_limits_admin_login_and_strips_identity_headers():
     template = (ROOT / "deploy/ansible/templates/nginx-site.conf.j2").read_text("utf-8")
     assert "limit_req_zone $binary_remote_addr zone=gateway_admin_login:10m rate=10r/m;" in template
-    login_block = template.split("location = /admin/api/auth/login {", 1)[1].split("}", 1)[0]
+    login_block = template.split("location = /admin/api/auth/login {", 1)[1].split("\n    }", 1)[0]
     assert "limit_req zone=gateway_admin_login" in login_block
     assert "limit_req_status 429;" in login_block
     assert 'proxy_set_header X-OpenWebUI-User-JWT "";' in login_block

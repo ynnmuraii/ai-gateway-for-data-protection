@@ -162,7 +162,7 @@ _DICTIONARY_CACHE_LIMIT = 16
 class _AhoCorasick:
     """Exact multi-pattern matcher with linear-time search over Python Unicode offsets."""
 
-    __slots__ = ("_transitions", "_fail", "_outputs")
+    __slots__ = ("_fail", "_outputs", "_transitions")
 
     def __init__(self, entries: list[tuple[str, str]]):
         transitions: list[dict[str, int]] = [{}]
@@ -216,7 +216,7 @@ class _AhoCorasick:
 
 
 class _DictionaryMatcher:
-    __slots__ = ("_exact", "_case_insensitive")
+    __slots__ = ("_case_insensitive", "_exact")
 
     def __init__(self, entries: tuple[tuple[str, str, str], ...]):
         exact = [(category, value) for category, value, mode in entries if mode == "exact"]
