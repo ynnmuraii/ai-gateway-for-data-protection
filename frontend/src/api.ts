@@ -151,3 +151,30 @@ export function errorMessage(error: unknown) {
     ? error.message
     : "Не удалось выполнить действие. Повторите позже.";
 }
+export async function downloadText(path: string): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetch("/admin/api" + path, {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+  } catch {
+    throw new ApiError(0, "network_error");
+  }
+  if (!response.ok) {
+    let code = "request_failed";
+    try {
+      const payload = await response.json();
+      if (typeof payload?.error?.code === "string") code = payload.error.code;
+    } catch {
+      /* Never display an upstream body or exception. */
+    }
+    if (response.status === 401) {
+      setSession(null);
+      window.dispatchEvent(new Event("gateway-session-expired"));
+    }
+    throw new ApiError(response.status, code);
+  }
+  return response.text();
+}

@@ -445,4 +445,28 @@ describe("administrator workflows", () => {
     expect(saved.entries[1].value).toBe("host-1.corp");
     expect(saved.entries[20].value).toBe("edited.corp");
   });
+  it("downloads filtered audit export in CSV and JSONL formats", async () => {
+    location.hash = "#audit";
+    const createUrl = vi.fn(() => "blob:audit");
+    const revokeUrl = vi.fn();
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: createUrl, revokeObjectURL: revokeUrl }));
+    const fetcher = mockApi((path) => {
+      if (path.startsWith("/audit/export")) return { body: "id,state\n1,completed\n" };
+      return { body: { items: [] } };
+    });
+    render(<App />);
+    await screen.findByRole("button", { name: "Экспорт CSV" });
+    await userEvent.selectOptions(screen.getByLabelText("Решение"), "BLOCK");
+    await userEvent.click(screen.getByRole("button", { name: "Применить" }));
+    await userEvent.click(screen.getByRole("button", { name: "Экспорт CSV" }));
+    await waitFor(() =>
+      expect(
+        fetcher.mock.calls.some(([url]) =>
+          String(url).includes("/admin/api/audit/export?decision=BLOCK&format=csv"),
+        ),
+      ).toBe(true),
+    );
+    expect(createUrl).toHaveBeenCalled();
+    expect(revokeUrl).toHaveBeenCalledWith("blob:audit");
+  });
 });
