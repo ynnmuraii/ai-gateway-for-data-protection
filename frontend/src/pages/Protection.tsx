@@ -158,6 +158,12 @@ export function Policies() {
       </div>
       <ErrorBox error={dictionaries.error} />
       <ErrorBox error={profiles.error} />
+      {(versions.data?.length ?? 0) >= 2 && (
+        <PolicyDiff
+          versions={versions.data!}
+          dictionaries={dictionaries.data ?? []}
+        />
+      )}
       <ActivationHistory revision={active.data?.data.revision} />
     </>
   );
@@ -463,6 +469,127 @@ function ActivationHistory({ revision }: { revision?: number }) {
   );
 }
 
+function PolicyDiff({
+  versions,
+  dictionaries,
+}: {
+  versions: PolicySummary[];
+  dictionaries: DictionarySummary[];
+}) {
+  const [leftId, setLeftId] = useState(versions[1]?.id ?? "");
+  const [rightId, setRightId] = useState(versions[0]?.id ?? "");
+  useEffect(() => {
+    if (!versions.some((v) => v.id === leftId)) setLeftId(versions[1]?.id ?? versions[0]?.id ?? "");
+    if (!versions.some((v) => v.id === rightId)) setRightId(versions[0]?.id ?? "");
+  }, [versions, leftId, rightId]);
+  const pair = useResource(
+    () =>
+      leftId && rightId && leftId !== rightId
+        ? Promise.all([
+            api<Policy>("/policy-versions/" + leftId),
+            api<Policy>("/policy-versions/" + rightId),
+          ])
+        : Promise.resolve(null),
+    [leftId, rightId],
+  );
+  const [left, right] = pair.data ?? [];
+  const ruleDiffs =
+    left && right
+      ? categories
+          .map((category) => ({
+            category,
+            before: left.rules.find((r) => r.category === category)?.action,
+            after: right.rules.find((r) => r.category === category)?.action,
+          }))
+          .filter((row) => row.before !== row.after)
+      : [];
+  const addedDictionaries =
+    left && right
+      ? right.dictionary_version_ids.filter(
+          (id) => !left.dictionary_version_ids.includes(id),
+        )
+      : [];
+  const removedDictionaries =
+    left && right
+      ? left.dictionary_version_ids.filter(
+          (id) => !right.dictionary_version_ids.includes(id),
+        )
+      : [];
+  const profileChanged =
+    !!left && !!right && left.detector_profile_version !== right.detector_profile_version;
+  const dictName = (id: string) => {
+    const found = dictionaries.find((d) => d.id === id);
+    return found ? `${found.name} · v${found.version}` : id;
+  };
+  return (
+    <Panel title="Сравнение версий">
+      <div className="diff-controls">
+        <Field label="Базовая версия">
+          <select value={leftId} onChange={(e) => setLeftId(e.target.value)}>
+            {versions.map((v) => (
+              <option key={v.id} value={v.id}>
+                Версия {v.version} ({v.status === "draft" ? "черновик" : "опубликована"})
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Сравниваемая версия">
+          <select value={rightId} onChange={(e) => setRightId(e.target.value)}>
+            {versions.map((v) => (
+              <option key={v.id} value={v.id}>
+                Версия {v.version} ({v.status === "draft" ? "черновик" : "опубликована"})
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      {leftId === rightId ? (
+        <Empty>Выберите две разные версии политики для сравнения.</Empty>
+      ) : (
+        <Resource resource={pair}>
+          {left && right && (
+            ruleDiffs.length || addedDictionaries.length || removedDictionaries.length || profileChanged ? (
+              <div className="diff-list">
+                {profileChanged && (
+                  <div className="diff-row">
+                    <strong>Профиль детектора</strong>
+                    <span>
+                      <code className="mono">{left.detector_profile_version}</code> →{" "}
+                      <code className="mono">{right.detector_profile_version}</code>
+                    </span>
+                  </div>
+                )}
+                {ruleDiffs.map((row) => (
+                  <div className="diff-row" key={row.category}>
+                    <strong>{categoryLabels[row.category]}</strong>
+                    <span className="actions">
+                      <Badge value={row.before} /> → <Badge value={row.after} />
+                    </span>
+                  </div>
+                ))}
+                {addedDictionaries.map((id) => (
+                  <div className="diff-row" key={"add-" + id}>
+                    <strong>Словарь добавлен</strong>
+                    <span className="diff-added">+ {dictName(id)}</span>
+                  </div>
+                ))}
+                {removedDictionaries.map((id) => (
+                  <div className="diff-row" key={"rem-" + id}>
+                    <strong>Словарь удалён</strong>
+                    <span className="diff-removed">− {dictName(id)}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <Empty>Различий между выбранными версиями нет.</Empty>
+            )
+          )}
+        </Resource>
+      )}
+    </Panel>
+  );
+}
+
 export function Dictionaries() {
   const resource = useResource(() =>
     api<DictionarySummary[]>("/dictionary-versions"),
@@ -724,6 +851,67 @@ function validateEntries(entries: Entry[]) {
     throw new ApiError(400, "invalid_dictionary_entries");
   }
 }
+function parseCsvLine(line: string): string[] {
+  const fields: string[] = [];
+  let current = "";
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quoted) {
+      if (ch === '"' && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else if (ch === '"') {
+        quoted = false;
+      } else {
+        current += ch;
+      }
+    } else if (ch === '"') {
+      quoted = true;
+    } else if (ch === ",") {
+      fields.push(current);
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  fields.push(current);
+  return fields;
+}
+function parseImportedEntries(
+  raw: string,
+  defaultCategory: Entry["category"],
+  defaultMode: MatchMode,
+): Entry[] {
+  const validCategories = new Set<string>(categories);
+  const result: Entry[] = [];
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const cols = parseCsvLine(line);
+    if (
+      cols.length >= 2 &&
+      cols[0].trim().toLowerCase() === "category" &&
+      cols[1].trim().toLowerCase() === "value"
+    ) {
+      continue;
+    }
+    if (cols.length >= 2 && validCategories.has(cols[0].trim())) {
+      const category = cols[0].trim() as Entry["category"];
+      const value = cols[1].trim();
+      const rawMode = cols[2]?.trim();
+      const match_mode: MatchMode =
+        rawMode === "case_insensitive" || rawMode === "exact" ? rawMode : defaultMode;
+      if (value && value.length <= 2048) result.push({ category, value, match_mode });
+    } else if (line.length <= 2048) {
+      result.push({ category: defaultCategory, value: line, match_mode: defaultMode });
+    }
+  }
+  return result;
+}
+function csvQuote(value: string): string {
+  return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+}
 function EntriesEditor({
   entries,
   onChange,
@@ -736,7 +924,52 @@ function EntriesEditor({
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState("");
   const [editingIndex, setEditingIndex] = useState<number>();
+  const [importing, setImporting] = useState(false);
+  const [importText, setImportText] = useState("");
+  const [importCategory, setImportCategory] = useState<Entry["category"]>("INTERNAL_HOSTNAME");
+  const [importMode, setImportMode] = useState<MatchMode>("exact");
+  const notify = useNotify();
   const limit = 20;
+  const exportCsv = () => {
+    const lines = [
+      "category,value,match_mode",
+      ...entries
+        .filter((e) => e.value)
+        .map((e) => `${e.category},${csvQuote(e.value)},${e.match_mode ?? "exact"}`),
+    ];
+    const blob = new Blob([lines.join("\n") + "\n"], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    try {
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "dictionary-entries.csv";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  };
+  const applyImport = () => {
+    const parsed = parseImportedEntries(importText, importCategory, importMode);
+    const existing = entries.filter((e) => e.value);
+    const seen = new Set(existing.map((e) => JSON.stringify([e.category, e.value])));
+    const added: Entry[] = [];
+    let skipped = 0;
+    for (const item of parsed) {
+      const key = JSON.stringify([item.category, item.value]);
+      if (seen.has(key)) {
+        skipped++;
+      } else {
+        seen.add(key);
+        added.push(item);
+      }
+    }
+    if (added.length) onChange([...existing, ...added]);
+    setImportText("");
+    setImporting(false);
+    notify(`Импортировано: ${added.length}${skipped ? `, пропущено дублей: ${skipped}` : ""}.`);
+  };
   const filteredEntries = entries.map((entry, index) => ({ entry, index })).filter(({entry, index}) => index === editingIndex || entry.value.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
   const pageEntries = filteredEntries.slice(page * limit, (page + 1) * limit);
   useEffect(() => {
@@ -749,23 +982,97 @@ function EntriesEditor({
         <h3>
           Значения <span className="muted">({number(entries.length)})</span>
         </h3>
-        {!disabled && (
-          <button
-            className="secondary"
-            type="button"
-            onClick={() => {
-              onChange([
-                ...entries,
-                { category: "INTERNAL_HOSTNAME", value: "", match_mode: "exact" },
-              ]);
-              setSearch("");
-              setPage(Math.floor(entries.length / limit));
-            }}
-          >
-            + Значение
-          </button>
-        )}
+        <div className="actions">
+          {entries.some((e) => e.value) && (
+            <button className="secondary" type="button" onClick={exportCsv}>
+              Экспорт CSV
+            </button>
+          )}
+          {!disabled && (
+            <>
+              <button
+                className="secondary"
+                type="button"
+                onClick={() => setImporting((v) => !v)}
+              >
+                {importing ? "Скрыть импорт" : "Импорт CSV/TXT"}
+              </button>
+              <button
+                className="secondary"
+                type="button"
+                onClick={() => {
+                  onChange([
+                    ...entries,
+                    { category: "INTERNAL_HOSTNAME", value: "", match_mode: "exact" },
+                  ]);
+                  setSearch("");
+                  setPage(Math.floor(entries.length / limit));
+                }}
+              >
+                + Значение
+              </button>
+            </>
+          )}
+        </div>
       </div>
+      {!disabled && importing && (
+        <div className="import-box">
+          <div className="diff-controls">
+            <Field label="Категория по умолчанию">
+              <select
+                value={importCategory}
+                onChange={(e) => setImportCategory(e.target.value as Entry["category"])}
+              >
+                {categories.map((category) => (
+                  <option key={category} value={category}>
+                    {categoryLabels[category]}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Режим по умолчанию">
+              <select
+                value={importMode}
+                onChange={(e) => setImportMode(e.target.value as MatchMode)}
+              >
+                {(["exact", "case_insensitive"] as MatchMode[]).map((mode) => (
+                  <option key={mode} value={mode}>
+                    {matchModeLabels[mode]}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          <Field label="Файл CSV или TXT">
+            <input
+              type="file"
+              accept=".csv,.txt,text/csv,text/plain"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) file.text().then(setImportText);
+              }}
+            />
+          </Field>
+          <Field label="Список значений для импорта">
+            <textarea
+              rows={4}
+              value={importText}
+              placeholder="По одному значению на строку или CSV: category,value,match_mode"
+              onChange={(e) => setImportText(e.target.value)}
+            />
+          </Field>
+          <div className="actions">
+            <button
+              type="button"
+              className="primary"
+              disabled={!importText.trim()}
+              onClick={applyImport}
+            >
+              Добавить в черновик
+            </button>
+          </div>
+        </div>
+      )}
       <Field label="Поиск значений">
         <input type="search" autoComplete="off" value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); setEditingIndex(undefined); }} />
       </Field>
