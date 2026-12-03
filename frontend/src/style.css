@@ -95,6 +95,10 @@ legend {font-size: 13px; font-weight: 500; margin-bottom: 12px; color: #d6d6d6;}
 .badge.block {color: #f1b1b1; background: #422b2b;}
 .badge.draft, .badge.neutral {color: #c3c3c3; background: #363636;}
 .badge.published {color: #c5c5c5; background: #363636;}
+.span-highlight {padding: 1px 4px; border-radius: 4px; color: inherit;}
+.span-highlight.allow {background: #283545; border-bottom: 1px solid #7ca8e8;}
+.span-highlight.mask {background: #293a31; border-bottom: 1px solid #7bc496;}
+.span-highlight.block {background: #472828; border-bottom: 1px solid #ea8d8d;}
 .error, .notice, .demo-notice {padding: 12px 14px; margin: 14px 0; border-radius: 8px; font-size: 13px; line-height: 1.6;}
 .error {color: #ffc0c0; background: #442b2b; overflow-wrap: anywhere;}
 .notice {color: #c5c5c5; background: #2e2e2e;}

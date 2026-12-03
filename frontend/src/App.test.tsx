@@ -469,4 +469,32 @@ describe("administrator workflows", () => {
     expect(createUrl).toHaveBeenCalled();
     expect(revokeUrl).toHaveBeenCalledWith("blob:audit");
   });
+  it("highlights matched preview spans by Unicode codepoints without HTML injection", async () => {
+    location.hash = "#preview";
+    mockApi((path) =>
+      path === "/policy-versions"
+        ? { body: [] }
+        : {
+            body: {
+              decision: "MASK",
+              messages: [{ role: "user", content: "😀 [EMAIL_MASKED]" }],
+              findings: [{ category: "EMAIL", count: 1 }],
+              spans: [
+                { message_index: 0, start: 2, end: 19, category: "EMAIL", action: "MASK" },
+              ],
+              policy_version_id: "p1",
+              duration_ms: 2,
+            },
+          },
+    );
+    render(<App />);
+    fireEvent.change(await screen.findByLabelText("Текст сообщения 1"), {
+      target: { value: "😀 alice@example.com" },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Проверить текст" }));
+    await screen.findByText("Найденные фрагменты");
+    const mark = document.querySelector("mark.span-highlight.mask");
+    expect(mark?.textContent).toBe("alice@example.com");
+    expect(mark?.getAttribute("data-category")).toBe("EMAIL");
+  });
 });

@@ -546,3 +546,31 @@ def test_case_insensitive_dictionary_entry_masks_mixed_case_in_chat(system):
     sent = system.calls[-1].content.decode()
     assert "Billing.Corp.NET" not in sent
     assert "[INTERNAL_HOSTNAME_" in sent
+
+
+def test_preview_returns_unicode_span_coordinates_and_actions(system):
+    h = admin_headers(system)
+    masked = system.client.post(
+        "/admin/api/preview",
+        headers=h,
+        json={"messages": [{"role": "user", "content": "😀 alice@example.com at 10.20.30.40"}]},
+    )
+    assert masked.status_code == 200, masked.text
+    body = masked.json()
+    assert body["decision"] == "MASK"
+    assert body["spans"] == [
+        {"message_index": 0, "start": 2, "end": 19, "category": "EMAIL", "action": "MASK"},
+        {"message_index": 0, "start": 23, "end": 34, "category": "IP_ADDRESS", "action": "MASK"},
+    ]
+    blocked = system.client.post(
+        "/admin/api/preview",
+        headers=h,
+        json={"messages": [{"role": "user", "content": "key AKIAIOSFODNN7EXAMPLE"}]},
+    )
+    assert blocked.status_code == 200, blocked.text
+    blocked_body = blocked.json()
+    assert blocked_body["decision"] == "BLOCK"
+    assert blocked_body["messages"] == []
+    assert blocked_body["spans"] == [
+        {"message_index": 0, "start": 4, "end": 24, "category": "API_KEY", "action": "BLOCK"}
+    ]

@@ -14,6 +14,7 @@ import {
   type Page,
   type PolicySummary,
   type Preview,
+  type PreviewSpan,
   type Statistics,
 } from "../types";
 import {
@@ -479,6 +480,45 @@ function Detail({ label, value }: { label: string; value: string | number }) {
   );
 }
 
+function HighlightedMessage({
+  content,
+  spans,
+}: {
+  content: string;
+  spans: PreviewSpan[];
+}) {
+  const chars = Array.from(content);
+  const sorted = [...spans].sort((a, b) => a.start - b.start || b.end - a.end);
+  const parts: (string | { span: PreviewSpan; text: string })[] = [];
+  let cursor = 0;
+  for (const span of sorted) {
+    if (span.start < cursor || span.end <= span.start || span.end > chars.length)
+      continue;
+    if (span.start > cursor) parts.push(chars.slice(cursor, span.start).join(""));
+    parts.push({ span, text: chars.slice(span.start, span.end).join("") });
+    cursor = span.end;
+  }
+  if (cursor < chars.length) parts.push(chars.slice(cursor).join(""));
+  return (
+    <pre>
+      {parts.map((part, index) =>
+        typeof part === "string" ? (
+          part
+        ) : (
+          <mark
+            key={index}
+            className={`span-highlight ${part.span.action.toLowerCase()}`}
+            data-category={part.span.category}
+            title={`${categoryLabels[part.span.category]} · ${actionLabels[part.span.action]}`}
+          >
+            {part.text}
+          </mark>
+        ),
+      )}
+    </pre>
+  );
+}
+
 export function PreviewPage() {
   const [messages, setMessages] = useState<Message[]>([
     { role: "user", content: "" },
@@ -647,6 +687,26 @@ export function PreviewPage() {
                         </div>
                       ))}
                   </div>
+                )}
+                {result.spans && result.spans.length > 0 && (
+                  <>
+                    <h3>Найденные фрагменты</h3>
+                    {messages.map((message, index) => {
+                      const messageSpans = result.spans!.filter(
+                        (span) => span.message_index === index,
+                      );
+                      if (!messageSpans.length) return null;
+                      return (
+                        <div className="output-message" key={`span-${index}`}>
+                          <small>{message.role}</small>
+                          <HighlightedMessage
+                            content={message.content}
+                            spans={messageSpans}
+                          />
+                        </div>
+                      );
+                    })}
+                  </>
                 )}
                 {result.decision !== "BLOCK" && (
                   <>
