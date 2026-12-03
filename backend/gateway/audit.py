@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from sqlalchemy import text
 
-from gateway.detection import profile_checksum
+from gateway.detection import CATEGORIES, profile_checksum
 from gateway.protocol import GatewayError
 
 
@@ -43,7 +43,7 @@ def snapshot(engine, policy_id=None):
                     {"id": policy["id"]},
                 ).all()
             )
-            if len(rules) != 7:
+            if len(rules) != len(CATEGORIES):
                 raise GatewayError(503, "configuration_not_ready")
             entries = (
                 conn.execute(

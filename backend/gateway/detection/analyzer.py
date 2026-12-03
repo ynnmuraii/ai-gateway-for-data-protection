@@ -29,7 +29,16 @@ IP_CANDIDATE = re.compile(
 HOST_CANDIDATE = re.compile(
     r"(?<![\w.-])[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+(?![\w.-])"
 )
-SIGNATURES = (
+SPRINT2_CATEGORIES = (
+    "EMAIL",
+    "PHONE",
+    "IP_ADDRESS",
+    "INTERNAL_HOSTNAME",
+    "API_KEY",
+    "ACCESS_TOKEN",
+    "JWT",
+)
+SIGNATURES_V1 = (
     ("API_KEY", "aws-access-key-v1", r"(?<![\w])(?:AKIA|ASIA)[A-Z0-9]{16}(?![\w])"),
     ("API_KEY", "openai-key-v1", r"(?<![\w-])sk-(?:(?:proj|svcacct)-)?[A-Za-z0-9_-]{20,200}(?![\w-])"),
     (
@@ -43,18 +52,49 @@ SIGNATURES = (
         r"(?<![\w-])xox[baprs]-[0-9]{8,16}-[0-9]{8,16}-[A-Za-z0-9]{16,64}(?![\w-])",
     ),
 )
+SIGNATURES = (
+    ("API_KEY", "anthropic-key-v1", r"(?<![\w-])sk-ant-(?:api\d{2}-)?[A-Za-z0-9_-]{20,200}(?![\w-])"),
+    *SIGNATURES_V1,
+    ("API_KEY", "gitlab-pat-v1", r"(?<![\w-])glpat-[A-Za-z0-9_-]{20,64}(?![\w-])"),
+    (
+        "API_KEY",
+        "private-key-v1",
+        r"-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH|PGP) )?PRIVATE KEY-----[\s\S]{16,4096}?-----END (?:(?:RSA|EC|DSA|OPENSSH|PGP) )?PRIVATE KEY-----",
+    ),
+    ("ACCESS_TOKEN", "telegram-bot-token-v1", r"(?<![\w:-])\d{8,10}:AA[A-Za-z0-9_-]{33}(?![\w-])"),
+)
 COMPILED_SIGNATURES = [
     (category, recognizer, re.compile(pattern)) for category, recognizer, pattern in SIGNATURES
 ]
 JWT_CANDIDATE = re.compile(
     r"(?<![\w.-])[A-Za-z0-9_-]{2,2731}\.[A-Za-z0-9_-]{2,21846}\.[A-Za-z0-9_-]{2,2731}(?![\w.-])"
 )
+CONN_STRING_CRED = re.compile(
+    r"\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|rediss?|amqps?)://[^/\s:@]{1,128}:([^/\s@]{8,256})@[^\s/]+",
+    re.IGNORECASE,
+)
 TOKEN_ASSIGNMENT = re.compile(
     r"(?:\bauthorization\s*:\s*bearer\s+|\b(?:access[_-]?token|token)\s*[:=]\s*[\"']?)([A-Za-z0-9._~+/-]{16,2048}=*)",
     re.IGNORECASE,
 )
+INN_CANDIDATE = re.compile(
+    r"(?<![A-Za-zА-Яа-яЁё0-9_])(?:инн|inn)\s*[:=#]?\s*[\"']?(\d{10}|\d{12})(?!\d)",
+    re.IGNORECASE,
+)
+SNILS_FORMATTED = re.compile(r"(?<!\d)(\d{3}[-\s]\d{3}[-\s]\d{3}[-\s]\d{2})(?!\d)")
+SNILS_CONTEXT = re.compile(
+    r"(?<![A-Za-zА-Яа-яЁё0-9_])(?:снилс|snils)\s*[:=#]?\s*[\"']?(\d{11})(?!\d)",
+    re.IGNORECASE,
+)
+BANK_CARD_CANDIDATE = re.compile(r"(?<![\w-])((?:\d{4}[-\s]?){3}\d{4})(?![\w-])")
+BASE64_CANDIDATE = re.compile(r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{24,512}={0,2}(?![A-Za-z0-9+/=_-])")
+ZERO_WIDTH_CHARS = frozenset("\u200b\u200c\u200d\ufeff\u00ad")
 EMAIL_FIELD_PREFIX = re.compile(r"(?:e-?mail(?:_address)?|address)=", re.IGNORECASE)
-
+URL_USERINFO_PREFIX = re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s/@]*$", re.IGNORECASE)
+LABELED_ID_CONTEXT = re.compile(
+    r"(?<![A-Za-zА-Яа-яЁё0-9_])(?:инн|inn|снилс|snils)\s*[:=#]?\s*[\"']?(\d{9,12})(?!\d)",
+    re.IGNORECASE,
+)
 
 def profile_manifest(cidrs=PRIVATE_CIDRS, hostname_suffixes=HOST_SUFFIXES):
     packages = {}
@@ -78,11 +118,18 @@ def profile_manifest(cidrs=PRIVATE_CIDRS, hostname_suffixes=HOST_SUFFIXES):
             "hostname": HOST_CANDIDATE.pattern,
             "jwt": JWT_CANDIDATE.pattern,
             "assigned_token": TOKEN_ASSIGNMENT.pattern,
+            "conn_string_cred": CONN_STRING_CRED.pattern,
+            "inn": INN_CANDIDATE.pattern,
+            "snils_formatted": SNILS_FORMATTED.pattern,
+            "snils_context": SNILS_CONTEXT.pattern,
+            "bank_card": BANK_CARD_CANDIDATE.pattern,
+            "base64_secret": BASE64_CANDIDATE.pattern,
         },
         "thresholds": {"email-local-v1": 0.5, "phone-v1": 0.4},
         "coordinates": "original-python-unicode-half-open-v1",
-        "validators": "local-format-v1",
+        "validators": "local-format-v2",
         "span_normalization": {"email_field_prefix": EMAIL_FIELD_PREFIX.pattern, "phone_wrappers": "unbalanced-v1"},
+        "anti_evasion": "zero-width-and-base64-v1",
         "dictionary": "exact-or-explicit-ignorecase-unicode-boundaries-v1",
     }
 
@@ -98,12 +145,32 @@ def sprint1_profile_checksum():
 
 def previous_profile_checksums():
     """Only reviewed saved bundles qualify; model/package version drift still needs review."""
-    manifest = profile_manifest()
+    current = profile_manifest()
+    legacy_patterns = {
+        "ip": IP_CANDIDATE.pattern,
+        "hostname": HOST_CANDIDATE.pattern,
+        "jwt": JWT_CANDIDATE.pattern,
+        "assigned_token": TOKEN_ASSIGNMENT.pattern,
+    }
+    s2_current = current.copy()
+    s2_current.pop("anti_evasion")
+    s2_current["enabled_categories"] = list(SPRINT2_CATEGORIES)
+    s2_current["signatures"] = SIGNATURES_V1
+    s2_current["patterns"] = legacy_patterns
+    s2_current["validators"] = "local-format-v1"
+    checksums = {
+        "sprint2-current": hashlib.sha256(
+            json.dumps(s2_current, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+    }
+    manifest = s2_current.copy()
     manifest.pop("span_normalization")
     manifest.pop("nlp_pipeline")
-    checksums = {}
-    for name, categories in (("sprint1", ["EMAIL", "JWT"]), ("prototype", None),
-                             ("sprint2-initial", list(CATEGORIES))):
+    for name, categories in (
+        ("sprint1", ["EMAIL", "JWT"]),
+        ("prototype", None),
+        ("sprint2-initial", list(SPRINT2_CATEGORIES)),
+    ):
         previous = manifest.copy()
         if categories is None:
             previous.pop("enabled_categories")
@@ -112,7 +179,6 @@ def previous_profile_checksums():
         data = json.dumps(previous, sort_keys=True, separators=(",", ":"))
         checksums[name] = hashlib.sha256(data.encode()).hexdigest()
     return checksums
-
 
 def _valid_jwt(value):
     try:
@@ -133,6 +199,91 @@ def _valid_jwt(value):
     except (ValueError, UnicodeError, IndexError, RecursionError):
         return False
 
+
+
+def _valid_inn(digits: str) -> bool:
+    if not digits.isdigit() or digits.startswith("00") or len(set(digits)) == 1:
+        return False
+    nums = [ord(ch) - 48 for ch in digits]
+    if len(nums) == 10:
+        weights = (2, 4, 10, 3, 5, 9, 4, 6, 8)
+        return nums[9] == (sum(nums[i] * weights[i] for i in range(9)) % 11) % 10
+    if len(nums) == 12:
+        w1 = (7, 2, 4, 10, 3, 5, 9, 4, 6, 8)
+        w2 = (3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8)
+        c11 = (sum(nums[i] * w1[i] for i in range(10)) % 11) % 10
+        c12 = (sum(nums[i] * w2[i] for i in range(11)) % 11) % 10
+        return nums[10] == c11 and nums[11] == c12
+    return False
+
+
+def _valid_snils(raw: str) -> bool:
+    digits = "".join(ch for ch in raw if ch.isdigit())
+    if len(digits) != 11 or int(digits[:9]) <= 1001998:
+        return False
+    total = sum((ord(digits[i]) - 48) * (9 - i) for i in range(9))
+    if total < 100:
+        expected = total
+    elif total in (100, 101):
+        expected = 0
+    else:
+        rem = total % 101
+        expected = 0 if rem == 100 else rem
+    return expected == int(digits[9:11])
+
+
+def _valid_bank_card(raw: str) -> bool:
+    if "-" in raw and " " in raw:
+        return False
+    digits = "".join(ch for ch in raw if ch.isdigit())
+    if len(digits) != 16 or len(set(digits)) == 1:
+        return False
+    prefix2, prefix4 = int(digits[:2]), int(digits[:4])
+    known_bin = (
+        digits[0] == "4"
+        or 51 <= prefix2 <= 55
+        or 2221 <= prefix4 <= 2720
+        or 2200 <= prefix4 <= 2204
+    )
+    if not known_bin:
+        return False
+    total = 0
+    for idx, ch in enumerate(reversed(digits)):
+        n = ord(ch) - 48
+        if idx % 2 == 1:
+            n *= 2
+            if n > 9:
+                n -= 9
+        total += n
+    return total % 10 == 0
+
+
+def _decode_base64_secret(value: str) -> str | None:
+    normalized = value.replace("-", "+").replace("_", "/")
+    padded = normalized + "=" * (-len(normalized) % 4)
+    try:
+        decoded = base64.b64decode(padded, validate=True).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return None
+    for category, _recognizer, pattern in COMPILED_SIGNATURES:
+        if pattern.search(decoded):
+            return category
+    for match in JWT_CANDIDATE.finditer(decoded):
+        if _valid_jwt(match.group()):
+            return "JWT"
+    if CONN_STRING_CRED.search(decoded):
+        return "ACCESS_TOKEN"
+    return None
+
+
+def _strip_zero_width(text: str) -> tuple[str, list[int]]:
+    chars = []
+    index_map = []
+    for idx, ch in enumerate(text):
+        if ch not in ZERO_WIDTH_CHARS:
+            chars.append(ch)
+            index_map.append(idx)
+    return "".join(chars), index_map
 
 def _boundary(text, start, end, hostname=False):
     extra = ".-" if hostname else ""
@@ -347,6 +498,11 @@ class Detector:
             ):
                 threshold = 0.5 if f.entity_type == "EMAIL" else 0.4
                 start, end = _recognizer_span(text, f.start, f.end, f.entity_type)
+                if (
+                    f.entity_type == "EMAIL"
+                    and URL_USERINFO_PREFIX.search(text[max(0, start - 256) : start])
+                ):
+                    continue
                 if f.score >= threshold and _boundary(text, start, end):
                     add(
                         start,
@@ -376,12 +532,43 @@ class Detector:
             for match in HOST_CANDIDATE.finditer(text):
                 if match.group().lower().endswith(self.suffixes):
                     add(*match.span(), "INTERNAL_HOSTNAME", 1.0, "hostname-suffix-v1")
-            for category, recognizer, pattern in COMPILED_SIGNATURES:
-                for match in pattern.finditer(text):
-                    add(*match.span(), category, 1.0, recognizer)
-            for match in JWT_CANDIDATE.finditer(text):
-                if _valid_jwt(match.group()):
-                    add(*match.span(), "JWT", 1.0, "jwt-structure-v1")
+            def scan_structured(source: str, remap=None):
+                def emit(start, end, category, score, recognizer):
+                    if remap is not None:
+                        start, end = remap[start], remap[end - 1] + 1
+                    add(start, end, category, score, recognizer)
+
+                for category, recognizer, pattern in COMPILED_SIGNATURES:
+                    for match in pattern.finditer(source):
+                        emit(*match.span(), category, 1.0, recognizer)
+                for match in JWT_CANDIDATE.finditer(source):
+                    if _valid_jwt(match.group()):
+                        emit(*match.span(), "JWT", 1.0, "jwt-structure-v1")
+                for match in CONN_STRING_CRED.finditer(source):
+                    emit(*match.span(1), "ACCESS_TOKEN", 0.95, "connection-string-cred-v1")
+                for match in INN_CANDIDATE.finditer(source):
+                    if _valid_inn(match.group(1)):
+                        emit(*match.span(1), "INN", 1.0, "ru-inn-v1")
+                for match in SNILS_FORMATTED.finditer(source):
+                    start, end = match.span(1)
+                    if _boundary(source, start, end) and _valid_snils(match.group(1)):
+                        emit(start, end, "SNILS", 1.0, "ru-snils-v1")
+                for match in SNILS_CONTEXT.finditer(source):
+                    if _valid_snils(match.group(1)):
+                        emit(*match.span(1), "SNILS", 1.0, "ru-snils-v1")
+                for match in BANK_CARD_CANDIDATE.finditer(source):
+                    if _valid_bank_card(match.group(1)):
+                        emit(*match.span(1), "BANK_CARD", 1.0, "bank-card-luhn-v1")
+                if dictionary_matcher is not None:
+                    for start, end, category in dictionary_matcher.iter_matches(source):
+                        if _boundary(source, start, end, hostname=category == "INTERNAL_HOSTNAME"):
+                            emit(start, end, category, 1.0, "dictionary-v1")
+
+            scan_structured(text)
+            if any(ch in ZERO_WIDTH_CHARS for ch in text):
+                cleaned, index_map = _strip_zero_width(text)
+                if cleaned:
+                    scan_structured(cleaned, index_map)
             for match in TOKEN_ASSIGNMENT.finditer(text):
                 start, end = match.span(1)
                 if not any(
@@ -392,8 +579,32 @@ class Detector:
                     for f in results.values()
                 ):
                     add(start, end, "ACCESS_TOKEN", 0.8, "assigned-token-v1")
-            if dictionary_matcher is not None:
-                for start, end, category in dictionary_matcher.iter_matches(text):
-                    if _boundary(text, start, end, hostname=category == "INTERNAL_HOSTNAME"):
-                        add(start, end, category, 1.0, "dictionary-v1")
+            for match in BASE64_CANDIDATE.finditer(text):
+                start, end = match.span()
+                if any(
+                    f.message_index == index
+                    and f.start < end
+                    and start < f.end
+                    and f.category in {"API_KEY", "ACCESS_TOKEN", "JWT"}
+                    for f in results.values()
+                ):
+                    continue
+                secret_category = _decode_base64_secret(match.group())
+                if secret_category is not None:
+                    add(start, end, secret_category, 0.95, "base64-secret-v1")
+            # Suppress low-confidence Presidio phone matches inside IDs/cards or explicit INN/SNILS fields.
+            non_phone_numeric = [
+                (f.start, f.end)
+                for f in results.values()
+                if f.message_index == index and f.category in {"INN", "SNILS", "BANK_CARD"}
+            ]
+            non_phone_numeric.extend(match.span(1) for match in LABELED_ID_CONTEXT.finditer(text))
+            if non_phone_numeric:
+                for key in list(results):
+                    if (
+                        key[0] == index
+                        and key[3] == "PHONE"
+                        and any(s < key[2] and key[1] < e for s, e in non_phone_numeric)
+                    ):
+                        del results[key]
         return sorted(results.values(), key=lambda f: (f.message_index, f.start, f.end, f.category))
