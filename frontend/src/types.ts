@@ -6,6 +6,9 @@ export const categories = [
   "PHONE",
   "IP_ADDRESS",
   "INTERNAL_HOSTNAME",
+  "INN",
+  "SNILS",
+  "BANK_CARD",
 ] as const;
 export type Category = (typeof categories)[number];
 export type Action = "ALLOW" | "MASK" | "BLOCK";
@@ -17,6 +20,9 @@ export const categoryLabels: Record<Category, string> = {
   PHONE: "Телефоны",
   IP_ADDRESS: "IP-адреса",
   INTERNAL_HOSTNAME: "Внутренние хосты",
+  INN: "ИНН",
+  SNILS: "СНИЛС",
+  BANK_CARD: "Банковские карты",
 };
 export const actionLabels: Record<Action, string> = {
   ALLOW: "Пропустить",
