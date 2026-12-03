@@ -221,6 +221,13 @@ td small {display: block; font-size: 11px; margin-top: 4px;}
 .entry-row select {width: 180px; flex-shrink: 0; font-size: 12px;}
 .entry-row select.entry-mode {width: 132px;}
 .entry-row input {font-size: 12px;}
+.diff-controls {display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;}
+.diff-list {display: flex; flex-direction: column; gap: 10px;}
+.diff-row {display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 13px;}
+.diff-row:last-child {border-bottom: 0;}
+.diff-added {color: #a7d5b8;}
+.diff-removed {color: #f1b1b1;}
+.import-box {padding: 16px; margin-bottom: 18px; border: 1px solid var(--line); border-radius: 10px; background: #1e1e1e;}
 .status-label {font-size: 12px; color: #aaa;}
 .status-label.enabled {color: #a7d5b8;}
 .credential-section {border-top: 1px solid var(--line); margin-top: 24px; padding-top: 3px;}
