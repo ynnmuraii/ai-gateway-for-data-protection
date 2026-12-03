@@ -197,10 +197,18 @@ export interface Message {
   role: "system" | "user" | "assistant";
   content: string;
 }
+export interface PreviewSpan {
+  message_index: number;
+  start: number;
+  end: number;
+  category: Category;
+  action: Action;
+}
 export interface Preview {
   decision: Action;
   messages: Message[];
   findings: { category: Category; count: number }[];
+  spans?: PreviewSpan[];
   policy_version_id: string;
   duration_ms: number;
 }
