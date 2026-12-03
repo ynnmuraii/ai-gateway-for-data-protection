@@ -497,4 +497,81 @@ describe("administrator workflows", () => {
     expect(mark?.textContent).toBe("alice@example.com");
     expect(mark?.getAttribute("data-category")).toBe("EMAIL");
   });
+  it("compares two policy versions showing rule and dictionary differences", async () => {
+    location.hash = "#policies";
+    const v1: Policy = {
+      ...policy,
+      id: "policy-v1",
+      version: 1,
+      status: "published",
+      rules: categories.map((category) => ({
+        category,
+        action: category === "EMAIL" ? "ALLOW" : "MASK",
+      })),
+      dictionary_version_ids: ["dict-old"],
+    };
+    const v2: Policy = {
+      ...policy,
+      id: "policy-v2",
+      version: 2,
+      status: "draft",
+      rules: categories.map((category) => ({
+        category,
+        action: category === "EMAIL" ? "BLOCK" : "MASK",
+      })),
+      dictionary_version_ids: ["dict-new"],
+    };
+    mockApi((path) => {
+      if (path === "/policy-versions") return { body: [v2, v1] };
+      if (path === "/policy-versions/policy-v1") return { body: v1 };
+      if (path === "/policy-versions/policy-v2") return { body: v2 };
+      if (path === "/active-policy") return { body: active, etag: '"7"' };
+      if (path.startsWith("/policy-activations")) return { body: { items: [] } };
+      if (path === "/dictionary-versions")
+        return {
+          body: [
+            { id: "dict-old", name: "OldHosts", version: 1, status: "published", entry_count: 1, created_at: "2026-10-01T00:00:00Z" },
+            { id: "dict-new", name: "NewHosts", version: 1, status: "published", entry_count: 2, created_at: "2026-10-02T00:00:00Z" },
+          ],
+        };
+      return { status: 404 };
+    });
+    render(<App />);
+    await screen.findByText("Сравнение версий");
+    await screen.findByText("Электронная почта");
+    await screen.findByText("+ NewHosts · v1");
+    await screen.findByText("− OldHosts · v1");
+  });
+  it("imports CSV and TXT entries with deduplication and exports dictionary CSV", async () => {
+    location.hash = "#dictionaries";
+    const createUrl = vi.fn(() => "blob:dict");
+    const revokeUrl = vi.fn();
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: createUrl, revokeObjectURL: revokeUrl }));
+    const dictionary = {
+      id: "dict-import",
+      name: "Корпоративные",
+      version: 1,
+      status: "draft",
+      entry_count: 1,
+      created_at: "2026-10-01T00:00:00Z",
+      entries: [{ category: "INTERNAL_HOSTNAME", value: "existing.corp", match_mode: "exact" }],
+    };
+    mockApi((path) => {
+      if (path === "/dictionary-versions") return { body: [dictionary] };
+      return { body: dictionary };
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByRole("button", { name: /Корпоративные/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Импорт CSV/TXT" }));
+    fireEvent.change(screen.getByLabelText("Список значений для импорта"), {
+      target: {
+        value: "category,value,match_mode\nINTERNAL_HOSTNAME,existing.corp,exact\nAPI_KEY,corp-secret-01,case_insensitive\nplain.internal",
+      },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Добавить в черновик" }));
+    await screen.findByText("Импортировано: 2, пропущено дублей: 1.");
+    await userEvent.click(screen.getByRole("button", { name: "Экспорт CSV" }));
+    expect(createUrl).toHaveBeenCalled();
+    expect(revokeUrl).toHaveBeenCalledWith("blob:dict");
+  });
 });
