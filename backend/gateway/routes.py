@@ -137,6 +137,16 @@ async def preview(request: Request, admin: Admin):
             "decision": result.decision,
             "messages": [] if result.decision == "BLOCK" else result.messages,
             "findings": [{"category": category, "count": count} for category, count in result.counts.items()],
+            "spans": [
+                {
+                    "message_index": finding.message_index,
+                    "start": finding.start,
+                    "end": finding.end,
+                    "category": finding.category,
+                    "action": snap["actions"][finding.category],
+                }
+                for finding in findings
+            ],
             "policy_version_id": str(snap["policy"]["id"]),
             "duration_ms": int((time.monotonic() - start) * 1000),
         }
