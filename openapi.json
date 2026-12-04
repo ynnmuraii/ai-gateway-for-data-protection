@@ -1432,7 +1432,196 @@
                     "EMAIL",
                     "PHONE",
                     "IP_ADDRESS",
-                    "INTERNAL_HOSTNAME"
+                    "INTERNAL_HOSTNAME",
+                    "INN",
+                    "SNILS",
+                    "BANK_CARD"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/api/audit/export": {
+      "get": {
+        "tags": [
+          "Administration"
+        ],
+        "summary": "Export Audit",
+        "operationId": "export_audit_admin_api_audit_export_get",
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "csv",
+                "jsonl"
+              ],
+              "type": "string",
+              "default": "csv",
+              "title": "Format"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 5000,
+              "minimum": 1,
+              "default": 1000,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "received",
+                    "detected",
+                    "blocked",
+                    "detector_error",
+                    "rejected",
+                    "forwarding_intent",
+                    "completed",
+                    "partial",
+                    "provider_error",
+                    "client_cancelled",
+                    "unknown"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "name": "decision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "ALLOW",
+                    "MASK",
+                    "BLOCK"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Decision"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "API_KEY",
+                    "ACCESS_TOKEN",
+                    "JWT",
+                    "EMAIL",
+                    "PHONE",
+                    "IP_ADDRESS",
+                    "INTERNAL_HOSTNAME",
+                    "INN",
+                    "SNILS",
+                    "BANK_CARD"
                   ],
                   "type": "string"
                 },
@@ -1737,7 +1926,10 @@
               "EMAIL",
               "PHONE",
               "IP_ADDRESS",
-              "INTERNAL_HOSTNAME"
+              "INTERNAL_HOSTNAME",
+              "INN",
+              "SNILS",
+              "BANK_CARD"
             ],
             "title": "Category"
           },
@@ -1746,6 +1938,15 @@
             "maxLength": 2048,
             "minLength": 1,
             "title": "Value"
+          },
+          "match_mode": {
+            "type": "string",
+            "enum": [
+              "exact",
+              "case_insensitive"
+            ],
+            "title": "Match Mode",
+            "default": "exact"
           }
         },
         "additionalProperties": false,
@@ -1905,7 +2106,10 @@
               "EMAIL",
               "PHONE",
               "IP_ADDRESS",
-              "INTERNAL_HOSTNAME"
+              "INTERNAL_HOSTNAME",
+              "INN",
+              "SNILS",
+              "BANK_CARD"
             ],
             "title": "Category"
           },
@@ -1983,8 +2187,8 @@
               "$ref": "#/components/schemas/Rule"
             },
             "type": "array",
-            "maxItems": 7,
-            "minItems": 7,
+            "maxItems": 10,
+            "minItems": 10,
             "title": "Rules"
           },
           "dictionary_version_ids": {
