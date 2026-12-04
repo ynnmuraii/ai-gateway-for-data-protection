@@ -13,6 +13,7 @@ import {
   type DetectorProfile,
   type Entry,
   type MatchMode,
+  type Policy,
   type Page,
   type PolicySummary,
   type Rule,
@@ -129,7 +130,7 @@ export function Policies() {
               </div>
             ) : (
               <Empty>
-                Создайте черновик и задайте правила для семи категорий.
+                Создайте черновик и задайте правила для всех категорий.
               </Empty>
             )}
           </Resource>
@@ -563,7 +564,7 @@ function PolicyDiff({
                   <div className="diff-row" key={row.category}>
                     <strong>{categoryLabels[row.category]}</strong>
                     <span className="actions">
-                      <Badge value={row.before} /> → <Badge value={row.after} />
+                      <Badge value={row.before ?? null} /> → <Badge value={row.after ?? null} />
                     </span>
                   </div>
                 ))}

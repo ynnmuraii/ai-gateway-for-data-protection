@@ -1,6 +1,17 @@
 from dataclasses import dataclass
 
-CATEGORIES = ("EMAIL", "PHONE", "IP_ADDRESS", "INTERNAL_HOSTNAME", "API_KEY", "ACCESS_TOKEN", "JWT")
+CATEGORIES = (
+    "EMAIL",
+    "PHONE",
+    "IP_ADDRESS",
+    "INTERNAL_HOSTNAME",
+    "API_KEY",
+    "ACCESS_TOKEN",
+    "JWT",
+    "INN",
+    "SNILS",
+    "BANK_CARD",
+)
 
 
 class DetectorError(Exception):

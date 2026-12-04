@@ -39,7 +39,7 @@ const messages: Record<string, string> = {
   immutable_version: "Опубликованная версия недоступна для редактирования.",
   unpublished_dictionary: "Сначала опубликуйте подключаемые словари.",
   unpublished_policy: "Сначала опубликуйте версию политики.",
-  incomplete_policy: "Укажите действие для каждой из семи категорий.",
+  incomplete_policy: "Укажите действие для каждой категории.",
   invalid_provider_config:
     "Адрес провайдера или имя секрета не разрешены этой установкой.",
   invalid_time_range: "Проверьте начало и окончание периода.",

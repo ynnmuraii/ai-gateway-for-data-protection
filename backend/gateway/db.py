@@ -9,7 +9,18 @@ from sqlalchemy.engine import Engine, make_url
 
 from .security import digest, hash_password
 
-CATEGORIES = ("API_KEY", "ACCESS_TOKEN", "JWT", "EMAIL", "PHONE", "IP_ADDRESS", "INTERNAL_HOSTNAME")
+CATEGORIES = (
+    "API_KEY",
+    "ACCESS_TOKEN",
+    "JWT",
+    "EMAIL",
+    "PHONE",
+    "IP_ADDRESS",
+    "INTERNAL_HOSTNAME",
+    "INN",
+    "SNILS",
+    "BANK_CARD",
+)
 DEFAULT_ACTIONS = {category: ("BLOCK" if category in CATEGORIES[:3] else "MASK") for category in CATEGORIES}
 ADMIN_LOCK = 71800301
 VERSION_LOCK = 71800302
@@ -156,6 +167,22 @@ def upgrade_detector(engine, username="admin"):
         connection.execute(text(
             "INSERT INTO policy_rules(policy_version_id,category,action) "
             "SELECT :id,category,action FROM policy_rules WHERE policy_version_id=:old"), params)
+        existing = {
+            row[0]
+            for row in connection.execute(
+                text("SELECT category FROM policy_rules WHERE policy_version_id=:id"), params
+            ).all()
+        }
+        missing = [
+            {"id": policy_id, "category": category, "action": action}
+            for category, action in DEFAULT_ACTIONS.items()
+            if category not in existing
+        ]
+        if missing:
+            connection.execute(
+                text("INSERT INTO policy_rules(policy_version_id,category,action) VALUES (:id,:category,:action)"),
+                missing,
+            )
         connection.execute(text(
             "INSERT INTO policy_dictionaries(policy_version_id,dictionary_version_id) "
             "SELECT :id,dictionary_version_id FROM policy_dictionaries WHERE policy_version_id=:old"), params)

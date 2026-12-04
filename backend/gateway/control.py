@@ -37,7 +37,18 @@ Role = Literal["admin", "user"]
 Action = Literal["ALLOW", "MASK", "BLOCK"]
 MatchMode = Literal["exact", "case_insensitive"]
 ExportFormat = Literal["csv", "jsonl"]
-Category = Literal["API_KEY", "ACCESS_TOKEN", "JWT", "EMAIL", "PHONE", "IP_ADDRESS", "INTERNAL_HOSTNAME"]
+Category = Literal[
+    "API_KEY",
+    "ACCESS_TOKEN",
+    "JWT",
+    "EMAIL",
+    "PHONE",
+    "IP_ADDRESS",
+    "INTERNAL_HOSTNAME",
+    "INN",
+    "SNILS",
+    "BANK_CARD",
+]
 AuditState = Literal["received", "detected", "blocked", "detector_error", "rejected", "forwarding_intent", "completed", "partial", "provider_error", "client_cancelled", "unknown"]
 WireUUID = Annotated[uuid.UUID, Field(strict=False)]
 
@@ -122,14 +133,14 @@ class CreatePolicy(DTO):
 
 
 class UpdatePolicy(DTO):
-    rules: list[Rule] = Field(min_length=7, max_length=7)
+    rules: list[Rule] = Field(min_length=len(CATEGORIES), max_length=len(CATEGORIES))
     dictionary_version_ids: list[WireUUID]
     detector_profile_version: str = Field(max_length=128)
 
     @model_validator(mode="after")
     def complete(self):
         if {rule.category for rule in self.rules} != set(CATEGORIES):
-            raise ValueError("Each of the seven categories must appear once.")
+            raise ValueError("Each category must appear once.")
         if len(set(self.dictionary_version_ids)) != len(self.dictionary_version_ids):
             raise ValueError("Dictionary references must be unique.")
         return self
@@ -579,7 +590,7 @@ def publish_policy_version(policyVersionId: uuid.UUID, request: Request, admin: 
         ensure_draft(connection, "policy_versions", policyVersionId)
         policy = get_policy(connection, policyVersionId)
         if {rule["category"] for rule in policy["rules"]} != set(CATEGORIES):
-            fail(409, "incomplete_policy", "All seven category actions are required.")
+            fail(409, "incomplete_policy", "All category actions are required.")
         connection.execute(text("UPDATE policy_versions SET status='published',published_at=now(),published_by_user_id=:admin WHERE id=:id"),
                            {"admin": admin["id"], "id": policyVersionId})
         return get_policy(connection, policyVersionId)
