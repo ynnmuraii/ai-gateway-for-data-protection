@@ -185,7 +185,7 @@ def create_app(settings=None, *, engine=None, detector_pool=None):
         return JSONResponse(
             exc.payload(getattr(request.state, "request_id", None)),
             status_code=exc.status_code,
-            headers={"Cache-Control": "no-store"},
+            headers={"Cache-Control": "no-store", **exc.headers},
         )
 
     @app.exception_handler(HTTPException)

@@ -36,7 +36,7 @@ class Inflight:
 
     def acquire(self, user):
         if self.total >= 8 or self.users.get(user, 0) >= 2:
-            raise GatewayError(429, "request_limit_reached")
+            raise GatewayError(429, "request_limit_reached", headers={"Retry-After": "5"})
         self.total += 1
         self.users[user] = self.users.get(user, 0) + 1
 
@@ -151,7 +151,11 @@ async def preview(request: Request, admin: Admin):
             "duration_ms": int((time.monotonic() - start) * 1000),
         }
     except DetectorError as exc:
-        raise GatewayError(exc.status_code, exc.code) from None
+        raise GatewayError(
+            exc.status_code,
+            exc.code,
+            headers={"Retry-After": "5"} if exc.status_code == 429 else None,
+        ) from None
     finally:
         request.app.state.inflight.release(user)
 
@@ -209,7 +213,11 @@ async def chat(request: Request):
                 code="detector_timeout" if "timeout" in exc.code else "detector_failure",
                 duration_ms=elapsed(),
             )
-            raise GatewayError(exc.status_code, exc.code) from None
+            raise GatewayError(
+                exc.status_code,
+                exc.code,
+                headers={"Retry-After": "5"} if exc.status_code == 429 else None,
+            ) from None
         if result.decision == "BLOCK":
             await db_call(
                 audit.record,
