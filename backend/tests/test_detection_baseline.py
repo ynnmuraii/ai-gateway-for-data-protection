@@ -174,3 +174,13 @@ def test_ru_pii_extended_secrets_and_anti_evasion_detectors(detector):
     assert ("API_KEY", zw_key) in by_cat
     # Validated IDs and DB connection URLs must not trigger false PHONE or EMAIL matches.
     assert not any(f.category in {"PHONE", "EMAIL"} for f in found)
+
+
+def test_multiline_numbers_do_not_false_match_and_zero_width_assigned_token_is_caught(detector):
+    text = "code 112-233-445\n95 items; ref 4276 3800\n1234 5679; access_token=Synth\u200beticToken123456"
+    found = detector.analyze([{"role": "user", "content": text}], [])
+    assert not any(f.category in {"SNILS", "BANK_CARD"} for f in found)
+    assert any(
+        f.category == "ACCESS_TOKEN" and text[f.start : f.end] == "Synth\u200beticToken123456"
+        for f in found
+    )

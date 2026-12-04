@@ -81,12 +81,12 @@ INN_CANDIDATE = re.compile(
     r"(?<![A-Za-zА-Яа-яЁё0-9_])(?:инн|inn)\s*[:=#]?\s*[\"']?(\d{10}|\d{12})(?!\d)",
     re.IGNORECASE,
 )
-SNILS_FORMATTED = re.compile(r"(?<!\d)(\d{3}[-\s]\d{3}[-\s]\d{3}[-\s]\d{2})(?!\d)")
+SNILS_FORMATTED = re.compile(r"(?<!\d)(\d{3}[- ]\d{3}[- ]\d{3}[- ]\d{2})(?!\d)")
 SNILS_CONTEXT = re.compile(
     r"(?<![A-Za-zА-Яа-яЁё0-9_])(?:снилс|snils)\s*[:=#]?\s*[\"']?(\d{11})(?!\d)",
     re.IGNORECASE,
 )
-BANK_CARD_CANDIDATE = re.compile(r"(?<![\w-])((?:\d{4}[-\s]?){3}\d{4})(?![\w-])")
+BANK_CARD_CANDIDATE = re.compile(r"(?<![\w-])((?:\d{4}[- ]?){3}\d{4})(?![\w-])")
 BASE64_CANDIDATE = re.compile(r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{24,512}={0,2}(?![A-Za-z0-9+/=_-])")
 ZERO_WIDTH_CHARS = frozenset("\u200b\u200c\u200d\ufeff\u00ad")
 EMAIL_FIELD_PREFIX = re.compile(r"(?:e-?mail(?:_address)?|address)=", re.IGNORECASE)
@@ -564,21 +564,27 @@ class Detector:
                         if _boundary(source, start, end, hostname=category == "INTERNAL_HOSTNAME"):
                             emit(start, end, category, 1.0, "dictionary-v1")
 
+            def scan_token_assignments(source: str, remap=None, msg_index=index):
+                for match in TOKEN_ASSIGNMENT.finditer(source):
+                    start, end = match.span(1)
+                    if remap is not None:
+                        start, end = remap[start], remap[end - 1] + 1
+                    if not any(
+                        f.message_index == msg_index
+                        and f.start < end
+                        and start < f.end
+                        and f.category in {"API_KEY", "ACCESS_TOKEN", "JWT"}
+                        for f in results.values()
+                    ):
+                        add(start, end, "ACCESS_TOKEN", 0.8, "assigned-token-v1")
+
             scan_structured(text)
+            scan_token_assignments(text)
             if any(ch in ZERO_WIDTH_CHARS for ch in text):
                 cleaned, index_map = _strip_zero_width(text)
                 if cleaned:
                     scan_structured(cleaned, index_map)
-            for match in TOKEN_ASSIGNMENT.finditer(text):
-                start, end = match.span(1)
-                if not any(
-                    f.message_index == index
-                    and f.start < end
-                    and start < f.end
-                    and f.category in {"API_KEY", "ACCESS_TOKEN", "JWT"}
-                    for f in results.values()
-                ):
-                    add(start, end, "ACCESS_TOKEN", 0.8, "assigned-token-v1")
+                    scan_token_assignments(cleaned, index_map)
             for match in BASE64_CANDIDATE.finditer(text):
                 start, end = match.span()
                 if any(

@@ -606,3 +606,38 @@ def test_audit_export_csv_and_jsonl_respects_filters_retention_and_sanitizes_for
     assert records[0]["provider_label"] == "SafeProvider"
     assert records[0]["findings"] == [{"category": "EMAIL", "action": "MASK", "count": 1}]
     assert "external_identity_id" not in records[0]
+
+
+@pytest.mark.parametrize("environment", ["sprint2-current"], indirect=True)
+def test_upgrade_detector_backfills_new_categories_for_seven_category_legacy_policy(environment):
+    from gateway.audit import snapshot
+    from gateway.detection import CATEGORIES
+
+    _client, engine, initial = environment
+    # Simulate a genuine 7-category policy created before migration 003 existed.
+    with engine.begin() as conn:
+        conn.exec_driver_sql("ALTER TABLE policy_rules DISABLE TRIGGER policy_rule_immutable_guard")
+        try:
+            conn.execute(
+                text(
+                    "DELETE FROM policy_rules WHERE policy_version_id=:id "
+                    "AND category IN ('INN', 'SNILS', 'BANK_CARD')"
+                ),
+                {"id": uuid.UUID(initial["policy_version_id"])},
+            )
+        finally:
+            conn.exec_driver_sql("ALTER TABLE policy_rules ENABLE TRIGGER policy_rule_immutable_guard")
+        assert (
+            conn.execute(
+                text("SELECT count(*) FROM policy_rules WHERE policy_version_id=:id"),
+                {"id": uuid.UUID(initial["policy_version_id"])},
+            ).scalar_one()
+            == 7
+        )
+    upgraded = upgrade_detector(engine)
+    assert upgraded["status"] == "upgraded"
+    active = snapshot(engine)
+    assert set(active["actions"]) == set(CATEGORIES)
+    assert active["actions"]["INN"] == "MASK"
+    assert active["actions"]["SNILS"] == "MASK"
+    assert active["actions"]["BANK_CARD"] == "MASK"
