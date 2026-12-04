@@ -480,6 +480,7 @@ function Detail({ label, value }: { label: string; value: string | number }) {
   );
 }
 
+const actionPriority: Record<Action, number> = { BLOCK: 3, MASK: 2, ALLOW: 1 };
 function HighlightedMessage({
   content,
   spans,
@@ -488,7 +489,12 @@ function HighlightedMessage({
   spans: PreviewSpan[];
 }) {
   const chars = Array.from(content);
-  const sorted = [...spans].sort((a, b) => a.start - b.start || b.end - a.end);
+  const sorted = [...spans].sort(
+    (a, b) =>
+      a.start - b.start ||
+      actionPriority[b.action] - actionPriority[a.action] ||
+      b.end - a.end,
+  );
   const parts: (string | { span: PreviewSpan; text: string })[] = [];
   let cursor = 0;
   for (const span of sorted) {
@@ -500,7 +506,7 @@ function HighlightedMessage({
   }
   if (cursor < chars.length) parts.push(chars.slice(cursor).join(""));
   return (
-    <pre>
+    <div className="span-preview mono">
       {parts.map((part, index) =>
         typeof part === "string" ? (
           part
@@ -515,7 +521,7 @@ function HighlightedMessage({
           </mark>
         ),
       )}
-    </pre>
+    </div>
   );
 }
 

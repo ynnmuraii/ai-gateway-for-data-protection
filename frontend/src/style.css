@@ -78,7 +78,7 @@ small {font-size: 12px;}
 .toolbar .actions select {width: auto;}
 .toolbar > .primary {margin-left: auto;}
 .panel {min-width: 0; margin-bottom: 24px; padding: 22px; background: var(--surface); border-radius: var(--radius);}
-.panel-head {display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px;}
+.panel-head {display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 16px; margin-bottom: 18px;}
 .panel-head > .actions:empty {display: none;}
 .panel > .muted {margin-bottom: 18px;}
 .section-actions {margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--line);}
@@ -95,6 +95,7 @@ legend {font-size: 13px; font-weight: 500; margin-bottom: 12px; color: #d6d6d6;}
 .badge.block {color: #f1b1b1; background: #422b2b;}
 .badge.draft, .badge.neutral {color: #c3c3c3; background: #363636;}
 .badge.published {color: #c5c5c5; background: #363636;}
+.span-preview {margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.6;}
 .span-highlight {padding: 1px 4px; border-radius: 4px; color: inherit;}
 .span-highlight.allow {background: #283545; border-bottom: 1px solid #7ca8e8;}
 .span-highlight.mask {background: #293a31; border-bottom: 1px solid #7bc496;}
@@ -153,7 +154,7 @@ progress {height: 4px; width: 100%; border: 0; border-radius: 2px; background: #
 progress::-webkit-progress-bar {background: #3b3b3b; border-radius: 2px;}
 progress::-webkit-progress-value {background: #aaa; border-radius: 2px;}
 progress::-moz-progress-bar {background: #aaa; border-radius: 2px;}
-.table-wrap {overflow: auto; margin: 0 -5px;}
+.table-wrap {position: relative; overflow: auto; margin: 0 -5px;}
 table {width: 100%; border-collapse: collapse; text-align: left; font-size: 12px;}
 th {color: #a6a6a6; font-weight: 500; white-space: nowrap;}
 th, td {padding: 13px 10px; border-bottom: 1px solid var(--line); vertical-align: middle;}
@@ -213,7 +214,7 @@ td small {display: block; font-size: 11px; margin-top: 4px;}
 .policy-rules select {width: 175px; flex-shrink: 0; font-size: 12px;}
 .dictionary-choices label {padding: 10px 0; font-size: 13px;}
 .dictionary-choices small {display: block; margin-top: 3px; font-size: 11px;}
-.entries-head {display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 22px 0 14px;}
+.entries-head {display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 22px 0 14px;}
 .entries-head h3 {margin: 0;}
 .entries-head button {font-size: 12px;}
 .dictionary-entries {display: flex; flex-direction: column; gap: 10px;}
@@ -274,7 +275,7 @@ td small {display: block; font-size: 11px; margin-top: 4px;}
   .grid-four {grid-template-columns: repeat(2, minmax(0, 1fr));}
   .split-layout {grid-template-columns: 220px minmax(0, 1fr); gap: 18px;}
   .entry-row {flex-wrap: wrap;}
-  .entry-row select {width: 100%;}
+  .entry-row select, .entry-row select.entry-mode {width: 100%;}
   .entry-row input {flex: 1; width: calc(100% - 44px);}
   .toast {left: calc(50% + 104px);}
 }
@@ -288,6 +289,7 @@ td small {display: block; font-size: 11px; margin-top: 4px;}
   .retention-form {align-items: flex-start; flex-direction: column;}
   .integration-card {align-items: flex-start; flex-direction: column;}
   .filter-grid {grid-template-columns: repeat(2, minmax(0, 1fr));}
+  .diff-controls {grid-template-columns: minmax(0, 1fr);}
 }
 @media (max-width: 700px) {
   .app-shell {display: block;}
@@ -303,7 +305,7 @@ td small {display: block; font-size: 11px; margin-top: 4px;}
   .toolbar .actions {flex-wrap: wrap;}
   .toolbar .actions select {max-width: 100%; min-width: 0;}
   .toolbar > .primary {margin-left: 0;}
-  .filter-grid {gap: 14px;}
+  .filter-grid {grid-template-columns: minmax(0, 1fr); gap: 14px;}
   .filter-actions {grid-column: 1 / -1;}
   .version-list {gap: 8px;}
   .version-item {padding: 10px;}

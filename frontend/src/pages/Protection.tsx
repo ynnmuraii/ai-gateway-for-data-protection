@@ -38,6 +38,7 @@ export function Policies() {
   const notify = useNotify();
   const task = useTask();
   const [selected, setSelected] = useState("");
+  const [diffRefresh, setDiffRefresh] = useState(0);
   const versions = useResource(() => api<PolicySummary[]>("/policy-versions"));
   const active = useResource(() => request<ActivePolicy>("/active-policy"));
   const profiles = useResource(() => api<DetectorProfile[]>("/detector-profile-versions"));
@@ -142,10 +143,14 @@ export function Policies() {
             dictionaries={dictionaries.data ?? []}
             profiles={profiles.data ?? []}
             active={active.loading || active.error ? undefined : active.data}
-            onChanged={() => versions.reload()}
+            onChanged={() => {
+              versions.reload();
+              setDiffRefresh((v) => v + 1);
+            }}
             onActivated={() => {
               active.reload();
               versions.reload();
+              setDiffRefresh((v) => v + 1);
             }}
             onClone={() => create(selected)}
           />
@@ -163,6 +168,7 @@ export function Policies() {
         <PolicyDiff
           versions={versions.data!}
           dictionaries={dictionaries.data ?? []}
+          refreshKey={diffRefresh}
         />
       )}
       <ActivationHistory revision={active.data?.data.revision} />
@@ -473,9 +479,11 @@ function ActivationHistory({ revision }: { revision?: number }) {
 function PolicyDiff({
   versions,
   dictionaries,
+  refreshKey,
 }: {
   versions: PolicySummary[];
   dictionaries: DictionarySummary[];
+  refreshKey: number;
 }) {
   const [leftId, setLeftId] = useState(versions[1]?.id ?? "");
   const [rightId, setRightId] = useState(versions[0]?.id ?? "");
@@ -491,7 +499,7 @@ function PolicyDiff({
             api<Policy>("/policy-versions/" + rightId),
           ])
         : Promise.resolve(null),
-    [leftId, rightId],
+    [leftId, rightId, refreshKey],
   );
   const [left, right] = pair.data ?? [];
   const ruleDiffs =
