@@ -16,7 +16,7 @@ spec.loader.exec_module(evaluation)
 def test_corpus_counts_exact_labels_and_disjoint_partitions():
     corpus = evaluation.build_corpus()
     assert corpus == evaluation.build_corpus()
-    assert len({sample["id"] for sample in corpus}) == 4200
+    assert len({sample["id"] for sample in corpus}) == 600 * len(CATEGORIES)
     counts = Counter((sample["category"], sample["positive"], sample["split"]) for sample in corpus)
     for category in CATEGORIES:
         for positive in (True, False):

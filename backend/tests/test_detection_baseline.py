@@ -147,3 +147,30 @@ def test_large_dictionary_matches_and_evicts_bounded_cache(detector):
     assert len(detector._dictionary_cache) <= 16
     with pytest.raises(DetectorError, match="invalid_dictionary"):
         detector.analyze([{"role": "user", "content": "ok"}], [{"category": "UNKNOWN", "entry_value": "x"}])
+
+
+def test_ru_pii_extended_secrets_and_anti_evasion_detectors(detector):
+    pem = "-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA0123456789abcdef\n-----END RSA PRIVATE KEY-----"
+    b64_secret = base64.b64encode(b"AKIAIOSFODNN7EXAMPLE").decode()
+    zw_key = "AKIA\u200bIOSFODNN7EXAMPLE"
+    text = (
+        f"ИНН: 7707083893; СНИЛС 112-233-445 95; карта 4276 3800 1234 5679; "
+        f"pg=postgresql://svc:SuperSecretPass99@db.example.com/prod; "
+        f"tg=123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsawX; "
+        f"ant=sk-ant-api03-abcdefghijklmnopqrstuvwx; gl=glpat-abcdefghijklmnopqrstuv; "
+        f"{pem}; b64={b64_secret}; zw={zw_key}"
+    )
+    found = detector.analyze([{"role": "user", "content": text}], [])
+    by_cat = {(f.category, text[f.start : f.end]) for f in found}
+    assert ("INN", "7707083893") in by_cat
+    assert ("SNILS", "112-233-445 95") in by_cat
+    assert ("BANK_CARD", "4276 3800 1234 5679") in by_cat
+    assert ("ACCESS_TOKEN", "SuperSecretPass99") in by_cat
+    assert ("ACCESS_TOKEN", "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsawX") in by_cat
+    assert ("API_KEY", "sk-ant-api03-abcdefghijklmnopqrstuvwx") in by_cat
+    assert ("API_KEY", "glpat-abcdefghijklmnopqrstuv") in by_cat
+    assert ("API_KEY", pem) in by_cat
+    assert ("API_KEY", b64_secret) in by_cat
+    assert ("API_KEY", zw_key) in by_cat
+    # Validated IDs and DB connection URLs must not trigger false PHONE or EMAIL matches.
+    assert not any(f.category in {"PHONE", "EMAIL"} for f in found)

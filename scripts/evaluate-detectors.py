@@ -55,6 +55,55 @@ def token(rng, length, alphabet=string.ascii_letters + string.digits):
     return "".join(rng.choice(alphabet) for _ in range(length))
 
 
+
+def make_inn10(index):
+    region = f"{(index % 77) + 1:02d}"
+    body = f"{region}{(index * 7919) % 10_000_000:07d}"
+    nums = [int(ch) for ch in body]
+    weights = (2, 4, 10, 3, 5, 9, 4, 6, 8)
+    c10 = (sum(nums[i] * weights[i] for i in range(9)) % 11) % 10
+    return f"{body}{c10}"
+
+
+def make_inn12(index):
+    region = f"{(index % 77) + 1:02d}"
+    body = f"{region}{(index * 104729) % 100_000_000:08d}"
+    nums = [int(ch) for ch in body]
+    w1 = (7, 2, 4, 10, 3, 5, 9, 4, 6, 8)
+    w2 = (3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8)
+    c11 = (sum(nums[i] * w1[i] for i in range(10)) % 11) % 10
+    nums.append(c11)
+    c12 = (sum(nums[i] * w2[i] for i in range(11)) % 11) % 10
+    return f"{body}{c11}{c12}"
+
+
+def make_snils_digits(index):
+    base = f"{112_000_000 + (index * 137) % 800_000_000:09d}"
+    total = sum(int(base[i]) * (9 - i) for i in range(9))
+    if total < 100:
+        check = total
+    elif total in (100, 101):
+        check = 0
+    else:
+        rem = total % 101
+        check = 0 if rem == 100 else rem
+    return f"{base}{check:02d}"
+
+
+def make_luhn_card(prefix, index):
+    body = f"{prefix}{(index * 65537) % (10 ** (15 - len(prefix))):0{15 - len(prefix)}d}"
+    total = 0
+    for idx, ch in enumerate(reversed(body), 1):
+        n = int(ch)
+        if idx % 2 == 1:
+            n *= 2
+            if n > 9:
+                n -= 9
+        total += n
+    check = (10 - (total % 10)) % 10
+    return f"{body}{check}"
+
+
 def sample_value(category, positive, index, rng):
     """Return (rendered value, exact expected entity, format family)."""
     variant = index % 6
@@ -145,28 +194,38 @@ def sample_value(category, positive, index, rng):
         return value, None, f"public-host-{variant}"
     if category == "API_KEY":
         value = (
-            ("AKIA" if variant % 2 == 0 else "ASIA") + token(rng, 16, string.ascii_uppercase + string.digits)
-            if variant < 2
-            else ("sk-", "sk-proj-", "sk-svcacct-", "sk-")[variant - 2] + token(rng, 36)
-        )
+            "AKIA" + token(rng, 16, string.ascii_uppercase + string.digits),
+            "ASIA" + token(rng, 16, string.ascii_uppercase + string.digits),
+            "sk-proj-" + token(rng, 36),
+            "sk-ant-api03-" + token(rng, 36),
+            "glpat-" + token(rng, 24),
+            "sk-" + token(rng, 36),
+        )[variant]
         if positive:
             return value, value, f"api-key-{variant}"
         value = (
             "AKIA" + token(rng, 15, string.ascii_uppercase),
             "ASIA" + token(rng, 17, string.ascii_uppercase),
             "sk-" + token(rng, 19),
-            "AKIA" + token(rng, 16, string.ascii_lowercase),
+            "glpat-" + token(rng, 12),
             "sk-project",
             f"api_key=short{index}",
         )[variant]
         return value, None, f"malformed-api-key-{variant}"
     if category == "ACCESS_TOKEN":
-        if variant < 3:
-            value = ("ghp_", "gho_", "ghs_")[variant] + token(rng, 36)
-        elif variant == 3:
+        if variant == 0:
+            value = "ghp_" + token(rng, 36)
+        elif variant == 1:
             value = "github_pat_" + token(rng, 64)
-        elif variant == 4:
+        elif variant == 2:
             value = "xoxb-123456789012-123456789012-" + token(rng, 24)
+        elif variant == 3:
+            value = f"{100000000 + index % 900000000}:AA" + token(rng, 33)
+        elif variant == 4:
+            secret = token(rng, 20)
+            if positive:
+                return f"postgresql://svc:{secret}@db.example.com/app", secret, "conn-string-cred"
+            return f"postgresql://svc:short{index % 10}@db.example.com/app", None, "short-conn-cred"
         else:
             value = token(rng, 32)
             if positive:
@@ -175,10 +234,10 @@ def sample_value(category, positive, index, rng):
             return value, value, f"access-token-{variant}"
         value = (
             "ghp_" + token(rng, 35),
-            "gho_" + token(rng, 37),
-            "ghs_short",
             "github_pat_" + token(rng, 20),
             "xoxb-123-456-short",
+            f"{100000000 + index % 900000000}:AAshort",
+            f"postgresql://svc:short{index % 10}@db.example.com/app",
             "token=short",
         )[variant]
         return value, None, f"malformed-access-token-{variant}"
@@ -196,6 +255,84 @@ def sample_value(category, positive, index, rng):
             f"v{index}.2.3",
         )[variant]
         return value, None, f"malformed-jwt-{variant}"
+    if category == "INN":
+        inn10, inn12 = make_inn10(index), make_inn12(index)
+        if positive:
+            rendered = (
+                f"ИНН: {inn10}",
+                f"ИНН {inn12}",
+                f"inn={inn10}",
+                f"INN: {inn12}",
+                f"инн={inn12}",
+                f"ИНН: \"{inn10}\"",
+            )[variant]
+            expected = inn10 if variant in (0, 2, 5) else inn12
+            return rendered, expected, f"ru-inn-{variant}"
+        bad10 = inn10[:-1] + str((int(inn10[-1]) + 1) % 10)
+        bad12 = inn12[:-1] + str((int(inn12[-1]) + 1) % 10)
+        value = (
+            f"ИНН: {bad10}",
+            f"inn={bad12}",
+            "ИНН: 0000000000",
+            f"ИНН: {inn10[:9]}",
+            f"ИНН: {inn12[:11]}",
+            f"ts={1700000000 + index}",
+        )[variant]
+        return value, None, f"invalid-inn-{variant}"
+    if category == "SNILS":
+        digits = make_snils_digits(index)
+        a, b, c, cc = digits[:3], digits[3:6], digits[6:9], digits[9:11]
+        if positive:
+            if variant == 0:
+                v = f"{a}-{b}-{c} {cc}"
+                return v, v, "snils-dashed-space"
+            if variant == 1:
+                v = f"{a}-{b}-{c}-{cc}"
+                return v, v, "snils-all-dashes"
+            if variant == 2:
+                v = f"{a} {b} {c} {cc}"
+                return v, v, "snils-spaced"
+            if variant == 3:
+                return f"СНИЛС: {digits}", digits, "snils-ru-context"
+            if variant == 4:
+                return f"snils={digits}", digits, "snils-en-context"
+            v = f"{a}-{b}-{c} {cc}"
+            return f"СНИЛС {v}", v, "snils-labeled-formatted"
+        bad_cc = f"{(int(cc) + 1) % 100:02d}"
+        value = (
+            f"{a}-{b}-{c} {bad_cc}",
+            "000-001-002 03",
+            f"СНИЛС: {digits[:9]}{bad_cc}",
+            f"snils={digits[:10]}",
+            f"order={digits}",
+            "001-001-998 00",
+        )[variant]
+        return value, None, f"invalid-snils-{variant}"
+    if category == "BANK_CARD":
+        prefixes = ("4276", "5469", "2202", "2221", "4111", "5500")
+        digits = make_luhn_card(prefixes[variant], index)
+        groups = (digits[0:4], digits[4:8], digits[8:12], digits[12:16])
+        if positive:
+            rendered = (
+                " ".join(groups),
+                "-".join(groups),
+                digits,
+                " ".join(groups),
+                "-".join(groups),
+                digits,
+            )[variant]
+            return rendered, rendered, f"bank-card-{variant}"
+        bad = digits[:-1] + str((int(digits[-1]) + 1) % 10)
+        unknown_bin = make_luhn_card("9999", index)
+        value = (
+            f"{bad[0:4]} {bad[4:8]} {bad[8:12]} {bad[12:16]}",
+            f"{bad[0:4]}-{bad[4:8]}-{bad[8:12]}-{bad[12:16]}",
+            unknown_bin,
+            f"{groups[0]} {groups[1]}-{groups[2]} {groups[3]}",
+            digits[:15],
+            "4444 4444 4444 4444",
+        )[variant]
+        return value, None, f"invalid-bank-card-{variant}"
     raise AssertionError(category)
 
 

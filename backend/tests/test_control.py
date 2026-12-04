@@ -272,7 +272,7 @@ def test_audit_benchmark_validates_filters_without_reflecting_input(environment,
     assert response.json() == {"error": {"code": "invalid_request"}}
 
 
-@pytest.mark.parametrize("environment", ["sprint1", "prototype", "sprint2-initial"], indirect=True)
+@pytest.mark.parametrize("environment", ["sprint1", "prototype", "sprint2-initial", "sprint2-current"], indirect=True)
 def test_sprint1_upgrade_preserves_published_records_and_rejects_legacy_rollback(environment):
     from gateway.audit import snapshot
     from gateway.protocol import GatewayError

@@ -26,7 +26,7 @@ const policy: Policy = {
   version: 1,
   status: "draft",
   created_at: "2026-10-01T00:00:00Z",
-  rule_count: 7,
+  rule_count: categories.length,
   dictionary_count: 0,
   detector_profile_version: "baseline:2",
   rules: categories.map((category) => ({ category, action: "MASK" })),
@@ -195,7 +195,7 @@ describe("administrator workflows", () => {
     const saved = fetcher.mock.calls.find(
       ([path, init]) => path.endsWith("/policy-one") && init.method === "PUT",
     );
-    expect(JSON.parse(saved![1].body as string).rules).toHaveLength(7);
+    expect(JSON.parse(saved![1].body as string).rules).toHaveLength(categories.length);
     await userEvent.click(screen.getByRole("button", { name: "Опубликовать" }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(
