@@ -574,3 +574,29 @@ def test_preview_returns_unicode_span_coordinates_and_actions(system):
     assert blocked_body["spans"] == [
         {"message_index": 0, "start": 4, "end": 24, "category": "API_KEY", "action": "BLOCK"}
     ]
+
+
+def test_429_responses_include_retry_after_header(system, monkeypatch):
+    from gateway.detection import DetectorError
+
+    system.client.app.state.inflight.acquire("alice@example.com")
+    system.client.app.state.inflight.acquire("alice@example.com")
+    try:
+        limited = post(system, "hello")
+        assert limited.status_code == 429
+        assert limited.json()["error"]["code"] == "request_limit_reached"
+        assert int(limited.headers["Retry-After"]) >= 1
+        assert len(system.calls) == 0
+    finally:
+        system.client.app.state.inflight.release("alice@example.com")
+        system.client.app.state.inflight.release("alice@example.com")
+
+    async def queue_full(*args, **kwargs):
+        raise DetectorError(429, "detector_queue_full")
+
+    monkeypatch.setattr(system.client.app.state.detector_pool, "analyze", queue_full)
+    queued = post(system, "hello")
+    assert queued.status_code == 429
+    assert queued.json()["error"]["code"] == "detector_queue_full"
+    assert int(queued.headers["Retry-After"]) >= 1
+    assert len(system.calls) == 0
