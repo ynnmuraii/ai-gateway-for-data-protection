@@ -9,8 +9,9 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, Strict
 
 
 class GatewayError(Exception):
-    def __init__(self, status_code: int, code: str):
+    def __init__(self, status_code: int, code: str, headers: dict[str, str] | None = None):
         self.status_code, self.code = status_code, code
+        self.headers = headers or {}
         super().__init__(code)
 
     def payload(self, request_id=None):
