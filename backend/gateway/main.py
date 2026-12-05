@@ -223,6 +223,8 @@ def create_app(settings=None, *, engine=None, detector_pool=None):
 
         if await db_call(checksum) != profile_checksum():
             raise GatewayError(503, "detector_profile_mismatch")
+        settings.resolve_identity_secret(snap["trusted_identity"]["jwt_secret_ref"])
+        settings.resolve_pseudonym_secret(snap["pseudonym"]["hmac_key_ref"])
         from gateway.provider import client_for
 
         client = client_for(settings, snap["provider"])

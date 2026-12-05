@@ -1,6 +1,8 @@
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from gateway.protocol import GatewayError
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="GATEWAY_", env_file=".env", extra="ignore")
@@ -9,6 +11,8 @@ class Settings(BaseSettings):
     csrf_secret: str = Field(min_length=32)
     pseudonym_secret: str = Field(min_length=32)
     identity_secret: str = Field(min_length=32)
+    identity_secret_ref: str = "identity-default"
+    pseudonym_key_ref: str = "pseudonym-default"
     provider_secret: str = ""
     provider_secret_ref: str = "provider-default"
     provider_allowed_hosts: str = "api.openai.com"
@@ -22,3 +26,13 @@ class Settings(BaseSettings):
     detector_queue_timeout_seconds: float = 5
     max_request_bytes: int = 262144
     trusted_proxy_cidrs: str = ""
+
+    def resolve_identity_secret(self, ref: str) -> str:
+        if ref != self.identity_secret_ref or not self.identity_secret:
+            raise GatewayError(503, "identity_secret_unavailable")
+        return self.identity_secret
+
+    def resolve_pseudonym_secret(self, ref: str) -> bytes:
+        if ref != self.pseudonym_key_ref or not self.pseudonym_secret:
+            raise GatewayError(503, "pseudonym_secret_unavailable")
+        return self.pseudonym_secret.encode()

@@ -131,7 +131,7 @@ async def preview(request: Request, admin: Admin):
             findings,
             snap["actions"],
             scope,
-            request.app.state.settings.pseudonym_secret.encode(),
+            request.app.state.settings.resolve_pseudonym_secret(snap["pseudonym"]["hmac_key_ref"]),
         )
         return {
             "decision": result.decision,
@@ -198,7 +198,7 @@ async def chat(request: Request):
                 findings,
                 snap["actions"],
                 identity,
-                request.app.state.settings.pseudonym_secret.encode(),
+                request.app.state.settings.resolve_pseudonym_secret(snap["pseudonym"]["hmac_key_ref"]),
             )
         except DetectorError as exc:
             await db_call(

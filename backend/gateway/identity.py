@@ -20,7 +20,12 @@ def unique_header(request, name: str, required=True):
     return values[0]
 
 
-def verify_claims(token: str, settings) -> dict:
+def verify_claims(token: str, settings, trust: dict | None = None) -> dict:
+    issuer = trust["jwt_issuer"] if trust else "open-webui"
+    algorithm = trust["jwt_algorithm"] if trust else "HS256"
+    max_lifetime = int(trust["max_token_lifetime_seconds"]) if trust else 300
+    clock_skew = int(trust["clock_skew_seconds"]) if trust else 60
+    secret = settings.resolve_identity_secret(trust["jwt_secret_ref"]) if trust else settings.identity_secret
     try:
         parts = token.split(".")
         if len(parts) != 3 or len(token) > 8192:
@@ -31,11 +36,11 @@ def verify_claims(token: str, settings) -> dict:
                 raise TypeError("jwt")
         claims = jwt.decode(
             token,
-            settings.identity_secret,
-            algorithms=["HS256"],
-            issuer="open-webui",
+            secret,
+            algorithms=[algorithm],
+            issuer=issuer,
             options={"require": ["iss", "sub", "iat", "exp"], "verify_aud": False},
-            leeway=60,
+            leeway=clock_skew,
         )
         now = time.time()
         if (
@@ -43,13 +48,17 @@ def verify_claims(token: str, settings) -> dict:
             or not 1 <= len(claims["sub"]) <= 255
             or type(claims["iat"]) is not int
             or type(claims["exp"]) is not int
-            or not 0 < claims["exp"] - claims["iat"] <= 300
-            or claims["iat"] > now + 60
+            or not 0 < claims["exp"] - claims["iat"] <= max_lifetime
+            or claims["iat"] > now + clock_skew
             or claims["exp"] <= now
         ):
             raise ValueError("claims")
         return claims
-    except (jwt.PyJWTError, ValueError, TypeError, GatewayError):
+    except GatewayError as exc:
+        if 400 <= exc.status_code < 500:
+            raise GatewayError(401, "invalid_identity") from None
+        raise
+    except (jwt.PyJWTError, ValueError, TypeError):
         raise GatewayError(401, "invalid_identity") from None
 
 
@@ -68,13 +77,26 @@ def authenticate(request, chat=False):
         )
     ):
         raise GatewayError(401, "invalid_identity")
-    claims = verify_claims(unique_header(request, "x-openwebui-user-jwt"), request.app.state.settings)
+    user_jwt = unique_header(request, "x-openwebui-user-jwt")
     chat_id = None
     if chat:
         chat_id = unique_header(request, "x-openwebui-chat-id", False)
         if chat_id is None or not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", chat_id):
             raise GatewayError(400, "conversation_scope_required")
     with request.app.state.engine.connect() as conn:
+        trust = (
+            conn.execute(
+                text(
+                    "SELECT jwt_issuer, jwt_algorithm, jwt_secret_ref, max_token_lifetime_seconds, clock_skew_seconds "
+                    "FROM trusted_identity_settings WHERE singleton"
+                )
+            )
+            .mappings()
+            .first()
+        )
+        if trust is None:
+            raise GatewayError(503, "identity_settings_unavailable")
+        claims = verify_claims(user_jwt, request.app.state.settings, dict(trust))
         row = (
             conn.execute(
                 text("""SELECT i.id AS integration_id, e.id AS external_identity_id,
@@ -90,4 +112,4 @@ def authenticate(request, chat=False):
         )
     if row is None:
         raise GatewayError(403, "identity_not_allowed")
-    return dict(row) | {"issuer": "open-webui", "sub": claims["sub"], "chat_id": chat_id}
+    return dict(row) | {"issuer": trust["jwt_issuer"], "sub": claims["sub"], "chat_id": chat_id}
