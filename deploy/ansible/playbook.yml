@@ -18,6 +18,12 @@
       command: git --version
       changed_when: false
 
+    - name: Validate backup encryption key is provided
+      assert:
+        that:
+          - vault_backup_encryption_key | length >= 16
+        fail_msg: "BACKUP_ENCRYPTION_KEY must be set (at least 16 characters)."
+
     - name: Ensure application directory
       file:
         path: "{{ app_dir }}"
@@ -34,6 +40,47 @@
         owner: "{{ ansible_user }}"
         group: "{{ ansible_user }}"
         mode: "0700"
+      become: true
+
+    - name: Install backup encryption key
+      copy:
+        content: "{{ vault_backup_encryption_key }}"
+        dest: "{{ backup_key_path }}"
+        owner: "{{ ansible_user }}"
+        group: "{{ ansible_user }}"
+        mode: "0600"
+      no_log: true
+      become: true
+
+    - name: Install encrypted backup and restore verification script
+      template:
+        src: templates/backup-and-verify.sh.j2
+        dest: /usr/local/bin/ai-gateway-backup.sh
+        owner: root
+        group: "{{ ansible_user }}"
+        mode: "0750"
+      become: true
+
+    - name: Install encrypted backup systemd service
+      template:
+        src: templates/ai-gateway-backup.service.j2
+        dest: /etc/systemd/system/ai-gateway-backup.service
+        mode: "0644"
+      become: true
+
+    - name: Install encrypted backup systemd timer
+      template:
+        src: templates/ai-gateway-backup.timer.j2
+        dest: /etc/systemd/system/ai-gateway-backup.timer
+        mode: "0644"
+      become: true
+
+    - name: Enable encrypted backup systemd timer
+      systemd:
+        name: ai-gateway-backup.timer
+        enabled: true
+        state: started
+        daemon_reload: true
       become: true
 
     - name: Require all deployment secrets
@@ -134,15 +181,7 @@
       when: not (first_deploy | bool)
 
     - name: Back up PostgreSQL before migrations
-      shell: |
-        set -euo pipefail
-        mkdir -p "{{ backup_dir }}"
-        docker compose exec -T postgres pg_dump -U gateway_owner -d gateway \
-          | gzip > "{{ backup_dir }}/gateway-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
-        find "{{ backup_dir }}" -type f -name '*.sql.gz' -mtime +14 -delete
-      args:
-        chdir: "{{ app_dir }}"
-        executable: /bin/bash
+      command: /usr/local/bin/ai-gateway-backup.sh
       when: not (first_deploy | bool)
 
     - name: Build gateway image on the host

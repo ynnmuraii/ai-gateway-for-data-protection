@@ -1,0 +1,8 @@
+[Unit]
+Description=Encrypted PostgreSQL backup and restore verification for AI Gateway
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/ai-gateway-backup.sh

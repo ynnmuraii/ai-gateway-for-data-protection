@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+APP_DIR="{{ app_dir }}"
+BACKUP_DIR="{{ backup_dir }}"
+BACKUP_KEY_PATH="{{ backup_key_path }}"
+BACKUP_VERIFY_ENABLED="{{ backup_verify_enabled | bool | lower }}"
+TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+BACKUP_FILE="${BACKUP_DIR}/gateway-${TIMESTAMP}.sql.gz.enc"
+
+mkdir -p "${BACKUP_DIR}"
+cd "${APP_DIR}"
+
+docker compose exec -T postgres pg_dump -U gateway_owner -d gateway \
+  | gzip \
+  | openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass "file:${BACKUP_KEY_PATH}" -out "${BACKUP_FILE}"
+
+find "${BACKUP_DIR}" -type f -name '*.sql.gz.enc' -mtime +14 -delete
+find "${BACKUP_DIR}" -type f -name '*.sql.gz' -delete
+
+if [[ "${BACKUP_VERIFY_ENABLED}" == "true" ]]; then
+  cleanup() {
+    docker compose exec -T postgres psql -U gateway_owner -d postgres -v ON_ERROR_STOP=1 \
+      -c "DROP DATABASE IF EXISTS gateway_backup_verify;" >/dev/null 2>&1 || true
+  }
+  trap cleanup EXIT
+
+  docker compose exec -T postgres psql -U gateway_owner -d postgres -v ON_ERROR_STOP=1 \
+    -c "DROP DATABASE IF EXISTS gateway_backup_verify;"
+  docker compose exec -T postgres psql -U gateway_owner -d postgres -v ON_ERROR_STOP=1 \
+    -c "CREATE DATABASE gateway_backup_verify OWNER gateway_owner;"
+
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass "file:${BACKUP_KEY_PATH}" -in "${BACKUP_FILE}" \
+    | gunzip \
+    | docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U gateway_owner -d gateway_backup_verify >/dev/null
+
+  for tbl in gateway_migrations policy_versions users; do
+    count="$(docker compose exec -T postgres psql -U gateway_owner -d gateway_backup_verify -tAc "SELECT count(*) FROM ${tbl};" | tr -d '[:space:]')"
+    if [[ -z "${count}" || "${count}" -le 0 ]]; then
+      echo "Backup verification failed: ${tbl} is empty" >&2
+      exit 1
+    fi
+  done
+fi

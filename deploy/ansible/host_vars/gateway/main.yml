@@ -35,3 +35,7 @@ webui_user_email: demo@example.com
 # Base-compose loopback ports exposed by Caddy for host nginx.
 gateway_admin_port: 8080
 gateway_chat_port: 3000
+
+# Encrypted PostgreSQL backup and restore verification.
+backup_key_path: "{{ app_dir }}/.backup-key"
+backup_verify_enabled: true

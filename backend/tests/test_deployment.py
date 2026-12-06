@@ -123,3 +123,20 @@ def test_nginx_template_rate_limits_admin_login_and_strips_identity_headers():
     assert "limit_req_status 429;" in login_block
     assert 'proxy_set_header X-OpenWebUI-User-JWT "";' in login_block
     assert "proxy_set_header X-Real-IP $remote_addr;" in login_block
+
+
+def test_encrypted_backup_and_restore_verification_templates():
+    playbook = (ROOT / "deploy/ansible/playbook.yml").read_text("utf-8")
+    assert "/usr/local/bin/ai-gateway-backup.sh" in playbook
+    assert "ai-gateway-backup.timer" in playbook
+    assert ".sql.gz" not in playbook
+
+    script = (ROOT / "deploy/ansible/templates/backup-and-verify.sh.j2").read_text("utf-8")
+    assert "umask 077" in script
+    assert "openssl enc -aes-256-cbc -pbkdf2 -iter 600000" in script
+    assert "gateway_backup_verify" in script
+    assert "trap cleanup EXIT" in script
+
+    timer = (ROOT / "deploy/ansible/templates/ai-gateway-backup.timer.j2").read_text("utf-8")
+    assert "OnCalendar=daily" in timer
+    assert "Persistent=true" in timer
