@@ -83,6 +83,53 @@
         daemon_reload: true
       become: true
 
+    - name: Ensure ipset and iptables are installed
+      apt:
+        name:
+          - ipset
+          - iptables
+        state: present
+        update_cache: true
+      become: true
+      when: egress_firewall_enabled | bool
+
+    - name: Install egress firewall script
+      template:
+        src: templates/egress-firewall.sh.j2
+        dest: /usr/local/bin/ai-gateway-egress-firewall.sh
+        owner: root
+        group: root
+        mode: "0750"
+      become: true
+
+    - name: Install egress firewall systemd service
+      template:
+        src: templates/ai-gateway-egress-firewall.service.j2
+        dest: /etc/systemd/system/ai-gateway-egress-firewall.service
+        mode: "0644"
+      become: true
+
+    - name: Install egress firewall systemd timer
+      template:
+        src: templates/ai-gateway-egress-firewall.timer.j2
+        dest: /etc/systemd/system/ai-gateway-egress-firewall.timer
+        mode: "0644"
+      become: true
+
+    - name: Enable egress firewall systemd timer
+      systemd:
+        name: ai-gateway-egress-firewall.timer
+        enabled: true
+        state: started
+        daemon_reload: true
+      become: true
+      when: egress_firewall_enabled | bool
+
+    - name: Apply host-level DOCKER-USER egress allowlist
+      command: /usr/local/bin/ai-gateway-egress-firewall.sh
+      become: true
+      when: egress_firewall_enabled | bool
+
     - name: Require all deployment secrets
       assert:
         that:

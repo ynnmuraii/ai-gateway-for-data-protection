@@ -39,3 +39,7 @@ gateway_chat_port: 3000
 # Encrypted PostgreSQL backup and restore verification.
 backup_key_path: "{{ app_dir }}/.backup-key"
 backup_verify_enabled: true
+
+# Host-level DOCKER-USER egress allowlist firewall.
+egress_bridge_name: br-gw-egress
+egress_firewall_enabled: true

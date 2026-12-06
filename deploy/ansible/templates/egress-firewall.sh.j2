@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+BRIDGE_NAME="{{ egress_bridge_name }}"
+ALLOWED_HOSTS="{{ gateway_provider_allowed_hosts }}"
+
+is_private_v4() {
+  local ip="$1"
+  [[ "$ip" =~ ^(127\.|10\.|169\.254\.|192\.168\.|0\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.|172\.(1[6-9]|2[0-9]|3[01])\.) ]]
+}
+
+is_private_v6() {
+  local ip="$1"
+  local lower="${ip,,}"
+  [[ "$lower" == "::1" || "$lower" == "::" || "$lower" == fe80:* || "$lower" == fc* || "$lower" == fd* ]]
+}
+
+ipset create gw_egress_allow4 hash:ip family inet -exist
+ipset create gw_egress_allow4_tmp hash:ip family inet -exist
+ipset flush gw_egress_allow4_tmp
+
+ipset create gw_egress_allow6 hash:ip family inet6 -exist
+ipset create gw_egress_allow6_tmp hash:ip family inet6 -exist
+ipset flush gw_egress_allow6_tmp
+
+v4_count=0
+v6_count=0
+
+IFS=',' read -ra hosts <<< "${ALLOWED_HOSTS}"
+for raw_host in "${hosts[@]}"; do
+  host="$(echo "${raw_host}" | tr -d '[:space:]')"
+  [[ -z "${host}" ]] && continue
+
+  while read -r ip _; do
+    [[ -z "${ip}" ]] && continue
+    if ! is_private_v4 "${ip}"; then
+      ipset add gw_egress_allow4_tmp "${ip}" -exist
+      v4_count=$((v4_count + 1))
+    fi
+  done < <(getent ahostsv4 "${host}" 2>/dev/null | awk '{print $1}' | sort -u)
+
+  while read -r ip _; do
+    [[ -z "${ip}" ]] && continue
+    if ! is_private_v6 "${ip}"; then
+      ipset add gw_egress_allow6_tmp "${ip}" -exist
+      v6_count=$((v6_count + 1))
+    fi
+  done < <(getent ahostsv6 "${host}" 2>/dev/null | awk '{print $1}' | sort -u)
+done
+
+if [[ "${v4_count}" -eq 0 && "${v6_count}" -eq 0 ]]; then
+  echo "Refusing to install empty egress allowlist for: ${ALLOWED_HOSTS}" >&2
+  exit 1
+fi
+
+ipset swap gw_egress_allow4_tmp gw_egress_allow4
+ipset destroy gw_egress_allow4_tmp
+ipset swap gw_egress_allow6_tmp gw_egress_allow6
+ipset destroy gw_egress_allow6_tmp
+
+iptables -N GW_EGRESS 2>/dev/null || true
+iptables -F GW_EGRESS
+iptables -A GW_EGRESS -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+iptables -A GW_EGRESS -p udp --dport 53 -j RETURN
+iptables -A GW_EGRESS -p tcp --dport 53 -j RETURN
+if [[ "${v4_count}" -gt 0 ]]; then
+  iptables -A GW_EGRESS -p tcp --dport 443 -m set --match-set gw_egress_allow4 dst -j RETURN
+fi
+iptables -A GW_EGRESS -j DROP
+iptables -C DOCKER-USER -i "${BRIDGE_NAME}" -j GW_EGRESS 2>/dev/null || iptables -I DOCKER-USER 1 -i "${BRIDGE_NAME}" -j GW_EGRESS
+
+ip6tables -N GW_EGRESS 2>/dev/null || true
+ip6tables -F GW_EGRESS
+ip6tables -A GW_EGRESS -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+ip6tables -A GW_EGRESS -p udp --dport 53 -j RETURN
+ip6tables -A GW_EGRESS -p tcp --dport 53 -j RETURN
+if [[ "${v6_count}" -gt 0 ]]; then
+  ip6tables -A GW_EGRESS -p tcp --dport 443 -m set --match-set gw_egress_allow6 dst -j RETURN
+fi
+ip6tables -A GW_EGRESS -j DROP
+ip6tables -C DOCKER-USER -i "${BRIDGE_NAME}" -j GW_EGRESS 2>/dev/null || ip6tables -I DOCKER-USER 1 -i "${BRIDGE_NAME}" -j GW_EGRESS
