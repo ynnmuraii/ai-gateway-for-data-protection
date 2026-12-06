@@ -34,7 +34,7 @@ Playbook:
 2. создаёт рабочие каталоги;
 3. обновляет исходники до SHA ветки;
 4. генерирует `/opt/confidential-ai-gateway/.env` с правами `0600`;
-5. делает `pg_dump`;
+5. делает зашифрованный `pg_dump` (`.sql.gz.enc`, AES-256-CBC + PBKDF2) и автоматически проверяет восстановление во временную БД `gateway_backup_verify` (ежедневно через `ai-gateway-backup.timer`);
 6. собирает/поднимает compose, обновляет detector-профили при необходимости; на первой установке запускает `connect-openwebui` с `--verify-live` для реального провайдера (3 синтетических платных запроса);
 7. создаёт `/etc/nginx/sites-available/confidential-ai-gateway.conf`, включает его и перезагружает nginx после `nginx -t`.
 
