@@ -579,8 +579,9 @@ def test_preview_returns_unicode_span_coordinates_and_actions(system):
 def test_429_responses_include_retry_after_header(system, monkeypatch):
     from gateway.detection import DetectorError
 
-    system.client.app.state.inflight.acquire("alice@example.com")
-    system.client.app.state.inflight.acquire("alice@example.com")
+    user_key = system.initial["user_id"]
+    system.client.app.state.inflight.acquire(user_key)
+    system.client.app.state.inflight.acquire(user_key)
     try:
         limited = post(system, "hello")
         assert limited.status_code == 429
@@ -588,11 +589,10 @@ def test_429_responses_include_retry_after_header(system, monkeypatch):
         assert int(limited.headers["Retry-After"]) >= 1
         assert len(system.calls) == 0
     finally:
-        system.client.app.state.inflight.release("alice@example.com")
-        system.client.app.state.inflight.release("alice@example.com")
-
+        system.client.app.state.inflight.release(user_key)
+        system.client.app.state.inflight.release(user_key)
     async def queue_full(*args, **kwargs):
-        raise DetectorError(429, "detector_queue_full")
+        raise DetectorError("detector_queue_full", 429)
 
     monkeypatch.setattr(system.client.app.state.detector_pool, "analyze", queue_full)
     queued = post(system, "hello")
@@ -600,3 +600,60 @@ def test_429_responses_include_retry_after_header(system, monkeypatch):
     assert queued.json()["error"]["code"] == "detector_queue_full"
     assert int(queued.headers["Retry-After"]) >= 1
     assert len(system.calls) == 0
+
+
+def test_db_trusted_identity_settings_enforced(system):
+    import time
+
+    from sqlalchemy import text
+
+    now = int(time.time())
+    with system.client.app.state.engine.begin() as conn:
+        conn.execute(
+            text("UPDATE trusted_identity_settings SET max_token_lifetime_seconds=120 WHERE singleton")
+        )
+    try:
+        rejected = system.client.post(
+            "/v1/chat/completions",
+            headers=headers(exp=now + 200),
+            json={"model": "demo-model", "messages": [{"role": "user", "content": "hi"}]},
+        )
+        assert rejected.status_code == 401
+        assert len(system.calls) == 0
+
+        accepted = system.client.post(
+            "/v1/chat/completions",
+            headers=headers(exp=now + 100),
+            json={"model": "demo-model", "messages": [{"role": "user", "content": "hi"}]},
+        )
+        assert accepted.status_code == 200
+    finally:
+        with system.client.app.state.engine.begin() as conn:
+            conn.execute(
+                text("UPDATE trusted_identity_settings SET max_token_lifetime_seconds=300 WHERE singleton")
+            )
+
+
+def test_mismatched_secret_refs_fail_closed(system):
+    from sqlalchemy import text
+
+    calls_before = len(system.calls)
+    with system.client.app.state.engine.begin() as conn:
+        conn.execute(text("UPDATE trusted_identity_settings SET jwt_secret_ref='missing-ref' WHERE singleton"))
+    try:
+        assert system.client.get("/health/ready").status_code == 503
+        assert post(system, "hello").status_code == 503
+        assert len(system.calls) == calls_before
+    finally:
+        with system.client.app.state.engine.begin() as conn:
+            conn.execute(text("UPDATE trusted_identity_settings SET jwt_secret_ref='identity-default' WHERE singleton"))
+
+    with system.client.app.state.engine.begin() as conn:
+        conn.execute(text("UPDATE pseudonym_settings SET hmac_key_ref='missing-hmac' WHERE singleton"))
+    try:
+        assert system.client.get("/health/ready").status_code == 503
+        assert post(system, "hello").status_code == 503
+        assert len(system.calls) == calls_before
+    finally:
+        with system.client.app.state.engine.begin() as conn:
+            conn.execute(text("UPDATE pseudonym_settings SET hmac_key_ref='pseudonym-default' WHERE singleton"))

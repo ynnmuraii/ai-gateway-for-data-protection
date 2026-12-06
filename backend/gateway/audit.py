@@ -29,7 +29,22 @@ def snapshot(engine, policy_id=None):
                     .mappings()
                     .first()
                 )
-            if provider is None or policy is None:
+            pseudonym = (
+                conn.execute(text("SELECT hmac_key_ref, key_version FROM pseudonym_settings WHERE singleton"))
+                .mappings()
+                .first()
+            )
+            trust = (
+                conn.execute(
+                    text(
+                        "SELECT jwt_issuer, jwt_algorithm, jwt_secret_ref, max_token_lifetime_seconds, clock_skew_seconds "
+                        "FROM trusted_identity_settings WHERE singleton"
+                    )
+                )
+                .mappings()
+                .first()
+            )
+            if provider is None or policy is None or pseudonym is None or trust is None:
                 raise GatewayError(503, "configuration_not_ready")
             deployed_checksum = conn.execute(
                 text("SELECT bundle_checksum FROM detector_profile_versions WHERE id=:id"),
@@ -58,6 +73,8 @@ def snapshot(engine, policy_id=None):
             return {
                 "policy": dict(policy),
                 "provider": dict(provider),
+                "pseudonym": dict(pseudonym),
+                "trusted_identity": dict(trust),
                 "actions": rules,
                 "dictionaries": [dict(e) for e in entries],
             }
