@@ -14,6 +14,7 @@ const paths = {
   arrow: "M5 12h14 M13 6l6 6-6 6",
   plus: "M12 5v14 M5 12h14",
   trash: "M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7",
+  monitoring: "M3 21h18 M6 17v-5 M11 17V7 M16 17v-8 M21 17v-3",
 } as const;
 
 export type IconName = keyof typeof paths;

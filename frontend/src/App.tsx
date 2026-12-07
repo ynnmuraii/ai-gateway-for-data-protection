@@ -3,6 +3,7 @@ import { api, setSession } from "./api";
 import type { Session } from "./types";
 import { ErrorBox, Field, NotifyContext, Spinner, useTask } from "./ui";
 import { Dashboard, Audit, PreviewPage } from "./pages/Activity";
+import { Monitoring } from "./pages/Monitoring";
 import { Policies, Dictionaries } from "./pages/Protection";
 import { Users, Integrations } from "./pages/Access";
 import { Settings } from "./pages/Settings";
@@ -27,6 +28,12 @@ const navigation = [
     label: "Проверка текста",
     icon: "preview",
     description: "Посмотрите, что увидит внешний провайдер",
+  },
+  {
+    id: "monitoring",
+    label: "Мониторинг",
+    icon: "monitoring",
+    description: "Расход токенов по запросам, моделям и пользователям",
   },
   {
     id: "policies",
@@ -248,6 +255,8 @@ export default function App() {
               <Audit />
             ) : route === "preview" ? (
               <PreviewPage />
+            ) : route === "monitoring" ? (
+              <Monitoring />
             ) : route === "policies" ? (
               <Policies />
             ) : route === "dictionaries" ? (
