@@ -7,6 +7,7 @@ from sqlalchemy import text
 
 from gateway.detection import CATEGORIES, profile_checksum
 from gateway.protocol import GatewayError
+from gateway.tokens import no_usage
 
 
 def snapshot(engine, policy_id=None):
@@ -145,12 +146,25 @@ def record(
 
 
 def finalize(
-    engine, event_id, state, *, chunks=0, code=None, duration_ms=None, status=None, first_byte_ms=None
+    engine,
+    event_id,
+    state,
+    *,
+    chunks=0,
+    code=None,
+    duration_ms=None,
+    status=None,
+    first_byte_ms=None,
+    tokens=None,
 ):
+    # Token columns carry counts and a fixed source label only; never text.
+    usage = tokens or no_usage()
     with engine.begin() as conn:
         changed = conn.execute(
             text("""UPDATE audit_events SET state=:state,output_chunks_forwarded=:chunks,
-             safe_error_code=:code,duration_ms=:duration,provider_http_status=:status,first_byte_ms=:first
+             safe_error_code=:code,duration_ms=:duration,provider_http_status=:status,first_byte_ms=:first,
+             prompt_tokens=:prompt_tokens,completion_tokens=:completion_tokens,total_tokens=:total_tokens,
+             token_source=:token_source
              WHERE id=:id AND state='forwarding_intent' RETURNING id"""),
             {
                 "id": event_id,
@@ -160,6 +174,10 @@ def finalize(
                 "duration": duration_ms,
                 "status": status,
                 "first": first_byte_ms,
+                "prompt_tokens": usage.get("prompt_tokens"),
+                "completion_tokens": usage.get("completion_tokens"),
+                "total_tokens": usage.get("total_tokens"),
+                "token_source": usage.get("token_source"),
             },
         ).first()
         if changed is None:
