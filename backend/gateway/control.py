@@ -761,7 +761,8 @@ def update_retention(body: Retention, request: Request, admin: Admin):
 
 AUDIT_COLUMNS = "id,request_id,occurred_at,integration_id,user_id,policy_version_id,provider_config_revision,provider_label," \
                 "decision,state,model,stream,output_chunks_forwarded,request_bytes,message_count,duration_ms,first_byte_ms," \
-                "provider_http_status,safe_error_code,outcome_deadline_at"
+                "provider_http_status,safe_error_code,outcome_deadline_at," \
+                "prompt_tokens,completion_tokens,total_tokens,token_source"
 RETAINED = "occurred_at >= now() - ((SELECT retention_days FROM audit_retention_settings WHERE singleton) * interval '1 day')"
 
 
@@ -820,6 +821,10 @@ AUDIT_EXPORT_FIELDS = (
     "first_byte_ms",
     "provider_http_status",
     "safe_error_code",
+    "prompt_tokens",
+    "completion_tokens",
+    "total_tokens",
+    "token_source",
 )
 
 
@@ -941,4 +946,6 @@ def statistics(request: Request, admin: Admin, from_time: Annotated[datetime, Qu
         latency = one(connection, "SELECT percentile_disc(0.50) WITHIN GROUP (ORDER BY duration_ms) AS p50_ms,"
                       "percentile_disc(0.95) WITHIN GROUP (ORDER BY duration_ms) AS p95_ms,"
                       "percentile_disc(0.99) WITHIN GROUP (ORDER BY duration_ms) AS p99_ms" + filtered + " AND duration_ms IS NOT NULL", params)
-    return {"from": from_time, "to": to_time, "total_requests": total, "states": states, "decisions": decisions, "findings": findings, "latency": latency}
+
+    return {"from": from_time, "to": to_time, "total_requests": total, "states": states, "decisions": decisions,
+            "findings": findings, "latency": latency, "tokens": tokens, "token_source_breakdown": sources}
