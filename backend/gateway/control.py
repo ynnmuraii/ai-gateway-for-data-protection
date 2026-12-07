@@ -946,6 +946,13 @@ def statistics(request: Request, admin: Admin, from_time: Annotated[datetime, Qu
         latency = one(connection, "SELECT percentile_disc(0.50) WITHIN GROUP (ORDER BY duration_ms) AS p50_ms,"
                       "percentile_disc(0.95) WITHIN GROUP (ORDER BY duration_ms) AS p95_ms,"
                       "percentile_disc(0.99) WITHIN GROUP (ORDER BY duration_ms) AS p99_ms" + filtered + " AND duration_ms IS NOT NULL", params)
-
+        tokens = one(connection, "SELECT coalesce(sum(prompt_tokens),0)::bigint AS prompt_tokens,"
+                      "coalesce(sum(completion_tokens),0)::bigint AS completion_tokens,"
+                      "coalesce(sum(total_tokens),0)::bigint AS total_tokens" + filtered, params)
+        sources = {row["token_source"]: row["count"] for row in rows(
+            connection,
+            "SELECT token_source,count(*) AS count" + filtered + " AND token_source IS NOT NULL GROUP BY token_source",
+            params,
+        )}
     return {"from": from_time, "to": to_time, "total_requests": total, "states": states, "decisions": decisions,
             "findings": findings, "latency": latency, "tokens": tokens, "token_source_breakdown": sources}
