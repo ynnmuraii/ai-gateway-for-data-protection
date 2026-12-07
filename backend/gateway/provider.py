@@ -179,8 +179,12 @@ def validate_completion(data):
     return data
 
 
-async def sse_frames(response):
-    """Yield validated data frames. DONE is emitted only after a terminal finish reason."""
+async def sse_frames(response, observed=None):
+    """Yield validated data frames. DONE is emitted only after a terminal finish reason.
+
+    When `observed` is supplied, provider usage and the forwarded completion text are
+    accumulated there so token accounting needs no second parse of the stream.
+    """
     buffer = b""
     total = 0
     terminal = False
@@ -237,6 +241,10 @@ async def sse_frames(response):
                         if finish not in ("stop", "length", "content_filter"):
                             raise ValueError()
                         terminal = True
+                    if observed is not None and isinstance(delta.get("content"), str):
+                        observed["completion"] += delta["content"]
+                if observed is not None and isinstance(parsed.get("usage"), dict):
+                    observed["usage"] = parsed["usage"]
                 yield b"data: " + wire_bytes(parsed) + b"\n\n"
             except (ValueError, TypeError, KeyError, GatewayError):
                 raise GatewayError(502, "provider_error") from None

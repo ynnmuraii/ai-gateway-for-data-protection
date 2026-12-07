@@ -16,6 +16,7 @@ from gateway.detection import DetectorError, protect
 from gateway.identity import authenticate
 from gateway.protocol import GatewayError, load_json, parse_chat, wire_bytes
 from gateway.provider import client_for, sse_frames, validate_completion
+from gateway.tokens import resolve_usage, with_usage_requested
 
 router = APIRouter()
 
@@ -233,7 +234,8 @@ async def chat(request: Request):
                 duration_ms=elapsed(),
             )
             raise GatewayError(403, "policy_blocked")
-        outbound = wire_bytes(body | {"messages": result.messages})
+        forwarded = with_usage_requested(body | {"messages": result.messages})
+        outbound = wire_bytes(forwarded)
         if len(outbound) > request.app.state.settings.max_request_bytes:
             await db_call(
                 audit.record,
@@ -275,6 +277,14 @@ async def chat(request: Request):
         if body.get("stream"):
             response = None
             dispatch_start = time.monotonic()
+            observed = {
+                "chunks": 0,
+                "released": False,
+                "settled": False,
+                "usage": None,
+                "completion": "",
+                "prompt": "".join(message["content"] for message in result.messages),
+            }
             try:
                 async with asyncio.timeout(
                     min(
@@ -294,7 +304,7 @@ async def chat(request: Request):
                         "content-type", ""
                     ):
                         raise GatewayError(502, "provider_error")
-                    iterator = sse_frames(response).__aiter__()
+                    iterator = sse_frames(response, observed).__aiter__()
                     first_frame = await anext(iterator)
             except BaseException as exc:
                 code = (
@@ -317,7 +327,6 @@ async def chat(request: Request):
                 if cancelled:
                     raise
                 raise GatewayError(504 if code == "provider_timeout" else 502, code) from None
-            observed = {"chunks": 0, "released": False, "settled": False}
 
             async def cleanup():
                 if observed["released"]:
@@ -400,6 +409,12 @@ async def chat(request: Request):
                     data = validate_completion(load_json(bytes(content)))
                 except GatewayError:
                     raise GatewayError(502, "provider_error") from None
+            # Token accounting reads counts only; the estimate uses the masked outbound text.
+            tokens = resolve_usage(
+                data.get("usage"),
+                "".join(message["content"] for message in result.messages),
+                "".join(choice["message"]["content"] for choice in data["choices"]),
+            )
             await db_call(
                 audit.finalize,
                 engine,
@@ -408,6 +423,7 @@ async def chat(request: Request):
                 duration_ms=elapsed(),
                 status=status,
                 first_byte_ms=first,
+                tokens=tokens,
             )
             return JSONResponse(data, headers={"X-Request-ID": str(request_id), "Cache-Control": "no-store"})
         except asyncio.CancelledError:
@@ -478,6 +494,9 @@ async def stream_response(
                         duration_ms=elapsed(),
                         status=status,
                         first_byte_ms=first,
+                        tokens=resolve_usage(
+                            observed["usage"], observed["prompt"], observed["completion"]
+                        ),
                     )
                     observed["settled"] = True
                     yield b"data: [DONE]\n\n"
