@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh DOCKER-USER egress allowlist for AI Gateway
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/ai-gateway-egress-firewall.sh

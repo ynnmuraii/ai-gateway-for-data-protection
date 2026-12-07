@@ -140,3 +140,19 @@ def test_encrypted_backup_and_restore_verification_templates():
     timer = (ROOT / "deploy/ansible/templates/ai-gateway-backup.timer.j2").read_text("utf-8")
     assert "OnCalendar=daily" in timer
     assert "Persistent=true" in timer
+
+
+def test_egress_bridge_and_docker_user_firewall_templates():
+    compose = (ROOT / "compose.yaml").read_text("utf-8")
+    assert "com.docker.network.bridge.name: br-gw-egress" in compose
+
+    playbook = (ROOT / "deploy/ansible/playbook.yml").read_text("utf-8")
+    assert "ai-gateway-egress-firewall.timer" in playbook
+    assert "/usr/local/bin/ai-gateway-egress-firewall.sh" in playbook
+
+    script = (ROOT / "deploy/ansible/templates/egress-firewall.sh.j2").read_text("utf-8")
+    assert "DOCKER-USER" in script
+    assert "GW_EGRESS" in script
+    assert "ipset swap" in script
+    assert "--dport 443" in script
+    assert "-j DROP" in script

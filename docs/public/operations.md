@@ -40,6 +40,8 @@ Playbook:
 
 Host nginx терминирует TLS и проксирует `/admin/` в gateway, `/` — в Open WebUI; `/v1` снаружи закрыт. Caddy внутри compose остаётся на loopback `127.0.0.1:8080` и `127.0.0.1:3000`.
 
+Исходящий трафик `gateway` через мост `br-gw-egress` ограничен на уровне хоста цепочкой `DOCKER-USER` -> `GW_EGRESS` (разрешены только DNS 53 и TCP 443 к IP из `provider_allowed_hosts`, остальное отбрасывается `DROP`); `ai-gateway-egress-firewall.timer` обновляет `ipset`-списки каждые 5 минут.
+
 ## Настоящий провайдер: DeepSeek
 
 Перед **новой установкой** настройте в игнорируемом `.env.compose`:
