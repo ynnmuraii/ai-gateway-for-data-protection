@@ -956,3 +956,72 @@ def statistics(request: Request, admin: Admin, from_time: Annotated[datetime, Qu
         )}
     return {"from": from_time, "to": to_time, "total_requests": total, "states": states, "decisions": decisions,
             "findings": findings, "latency": latency, "tokens": tokens, "token_source_breakdown": sources}
+
+
+# Bounded aggregation keys. Every entry is a fixed column or expression, so the
+# GROUP BY clause is chosen from this allowlist and never from caller input.
+MONITORING_GROUPS = {
+    "day": "date_trunc('day', occurred_at)",
+    "model": "coalesce(model,'—')",
+    "user": "user_id::text",
+    "decision": "coalesce(decision::text,'—')",
+    "integration": "integration_id::text",
+}
+MONITORING_LIMIT = 366
+
+
+@router.get("/monitoring/tokens")
+def monitoring_tokens(
+    request: Request,
+    admin: Admin,
+    from_time: Annotated[datetime | None, Query(alias="from")] = None,
+    to_time: Annotated[datetime | None, Query(alias="to")] = None,
+    group_by: Annotated[Literal["day", "model", "user", "decision", "integration"], Query()] = "day",
+):
+    time_range(from_time, to_time)
+    key = MONITORING_GROUPS[group_by]
+    clauses, params = [RETAINED], {}
+    if from_time is not None:
+        clauses.append("occurred_at>=:from")
+        params["from"] = from_time
+    if to_time is not None:
+        clauses.append("occurred_at<:to")
+        params["to"] = to_time
+    params["limit"] = MONITORING_LIMIT
+    filtered = " FROM audit_events WHERE " + " AND ".join(clauses)
+    with transaction(request) as connection:
+        connection.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
+        series = rows(
+            connection,
+            "SELECT " + key + " AS key,count(*) AS requests,"
+            "coalesce(sum(prompt_tokens),0)::bigint AS prompt_tokens,"
+            "coalesce(sum(completion_tokens),0)::bigint AS completion_tokens,"
+            "coalesce(sum(total_tokens),0)::bigint AS total_tokens"
+            + filtered
+            + " GROUP BY 1 ORDER BY 1 LIMIT :limit",
+            params,
+        )
+        totals = one(
+            connection,
+            "SELECT count(*) AS requests,"
+            "coalesce(sum(prompt_tokens),0)::bigint AS prompt_tokens,"
+            "coalesce(sum(completion_tokens),0)::bigint AS completion_tokens,"
+            "coalesce(sum(total_tokens),0)::bigint AS total_tokens" + filtered,
+            params,
+        )
+        breakdown = {row["token_source"]: row["count"] for row in rows(
+            connection,
+            "SELECT token_source,count(*) AS count" + filtered
+            + " AND token_source IS NOT NULL GROUP BY token_source",
+            params,
+        )}
+    accounted = sum(breakdown.values())
+    return {
+        "from": from_time,
+        "to": to_time,
+        "group_by": group_by,
+        "series": series,
+        "totals": totals,
+        "token_source_breakdown": breakdown,
+        "estimated_share": (breakdown.get("estimated", 0) / accounted) if accounted else 0.0,
+    }
