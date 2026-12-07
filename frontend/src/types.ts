@@ -157,6 +157,39 @@ export const stateLabels: Record<string, string> = {
   client_cancelled: "Отменён клиентом",
   unknown: "Исход неизвестен",
 };
+export const tokenSources = ["provider", "estimated", "none"] as const;
+export type TokenSource = (typeof tokenSources)[number];
+export const tokenSourceLabels: Record<TokenSource, string> = {
+  provider: "От провайдера",
+  estimated: "Оценка",
+  none: "Нет данных",
+};
+export interface TokenTotals {
+  requests: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+}
+export interface TokenSeriesPoint extends TokenTotals {
+  key: string;
+}
+export type MonitoringGroup = "day" | "model" | "user" | "decision" | "integration";
+export const monitoringGroups: { id: MonitoringGroup; label: string }[] = [
+  { id: "day", label: "По дням" },
+  { id: "model", label: "По моделям" },
+  { id: "user", label: "По пользователям" },
+  { id: "decision", label: "По решениям" },
+  { id: "integration", label: "По интеграциям" },
+];
+export interface MonitoringTokens {
+  from: string | null;
+  to: string | null;
+  group_by: MonitoringGroup;
+  series: TokenSeriesPoint[];
+  totals: TokenTotals;
+  token_source_breakdown: Partial<Record<TokenSource, number>>;
+  estimated_share: number;
+}
 export interface AuditEvent {
   id: string;
   request_id: string;
@@ -178,6 +211,10 @@ export interface AuditEvent {
   provider_http_status?: number | null;
   safe_error_code?: string | null;
   outcome_deadline_at?: string | null;
+  prompt_tokens?: number | null;
+  completion_tokens?: number | null;
+  total_tokens?: number | null;
+  token_source?: TokenSource | null;
   findings: Finding[];
   states: {
     sequence: number;
@@ -198,6 +235,12 @@ export interface Statistics {
     p95_ms: number | null;
     p99_ms: number | null;
   };
+  tokens?: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    total_tokens: number;
+  };
+  token_source_breakdown?: Partial<Record<TokenSource, number>>;
 }
 export interface Message {
   role: "system" | "user" | "assistant";
