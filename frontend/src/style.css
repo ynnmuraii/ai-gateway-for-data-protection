@@ -234,6 +234,9 @@ td small {display: block; font-size: 11px; margin-top: 4px;}
 .sort-button {display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 3px 6px; background: transparent; border-radius: 6px; color: inherit; font: inherit; font-weight: 500;}
 .sort-button:hover {background: var(--hover); color: #fff;}
 td.numeric {text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap;}
+.numeric {font-variant-numeric: tabular-nums;}
+.token-summary {margin: 0 0 16px; color: var(--muted); font-size: 12px;}
+.token-summary strong {color: var(--ink); font-weight: 500;}
 .entries-head button {font-size: 12px;}
 .dictionary-entries {display: flex; flex-direction: column; gap: 10px;}
 .entry-row {display: flex; gap: 8px; align-items: center;}
