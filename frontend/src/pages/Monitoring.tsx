@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { api, query } from "../api";
 import {
   monitoringGroups,
@@ -11,6 +11,7 @@ import {
 import {
   Empty,
   ErrorBox,
+  Field,
   Panel,
   Resource,
   number,
@@ -26,10 +27,18 @@ function period(days: number) {
   return { from: from.toISOString(), to: to.toISOString() };
 }
 
+const emptyFilters = { from: "", to: "", group: "day" as MonitoringGroup, days: "7" };
+
 export function Monitoring() {
-  const range = period(7);
-  const [group, setGroup] = useState<MonitoringGroup>("day");
+  const [filters, setFilters] = useState(emptyFilters);
+  const [applied, setApplied] = useState(emptyFilters);
+  const [validation, setValidation] = useState("");
   const exportTask = useTask();
+  const range = {
+    from: applied.from ? new Date(applied.from).toISOString() : "",
+    to: applied.to ? new Date(applied.to).toISOString() : "",
+  };
+  const group = applied.group;
   const resource = useResource(
     () =>
       api<MonitoringTokens>(
@@ -38,6 +47,20 @@ export function Monitoring() {
     [range.from, range.to, group],
   );
   const data = resource.data;
+  const apply = (event: FormEvent) => {
+    event.preventDefault();
+    if (filters.from && filters.to && filters.from >= filters.to) {
+      setValidation("Начало периода должно быть раньше окончания.");
+      return;
+    }
+    setValidation("");
+    setApplied(filters);
+  };
+  const reset = () => {
+    setFilters(emptyFilters);
+    setApplied(emptyFilters);
+    setValidation("");
+  };
   const exportCsv = () =>
     exportTask.run(async () => {
       if (!data) return;
@@ -57,24 +80,71 @@ export function Monitoring() {
   return (
     <>
       <Panel>
-        <div className="filter-grid">
-          <div className="field">
-            <label htmlFor="monitoring-group">Группировка</label>
-            <div>
-              <select
-                id="monitoring-group"
-                value={group}
-                onChange={(e) => setGroup(e.target.value as MonitoringGroup)}
-              >
-                {monitoringGroups.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+        <form method="get" className="filter-grid" onSubmit={apply}>
+          <Field label="Период">
+            <select
+              value={filters.days}
+              onChange={(e) => {
+                const value = e.target.value;
+                setFilters({ ...filters, days: value, from: "", to: "" });
+                if (value) {
+                  const bounds = period(Number(value));
+                  setApplied({
+                    ...filters,
+                    days: value,
+                    from: bounds.from.slice(0, 16),
+                    to: bounds.to.slice(0, 16),
+                  });
+                  setValidation("");
+                }
+              }}
+            >
+              <option value="7">Последние 7 дней</option>
+              <option value="30">Последние 30 дней</option>
+              <option value="90">Последние 90 дней</option>
+              <option value="">Произвольный период</option>
+            </select>
+          </Field>
+          <Field label="С даты">
+            <input
+              type="datetime-local"
+              value={filters.from}
+              onChange={(e) => setFilters({ ...filters, from: e.target.value, days: "" })}
+            />
+          </Field>
+          <Field label="По дату">
+            <input
+              type="datetime-local"
+              value={filters.to}
+              onChange={(e) => setFilters({ ...filters, to: e.target.value, days: "" })}
+            />
+          </Field>
+          <Field label="Группировка">
+            <select
+              value={filters.group}
+              onChange={(e) =>
+                setFilters({ ...filters, group: e.target.value as MonitoringGroup })
+              }
+            >
+              {monitoringGroups.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <div className="actions filter-actions">
+            <button className="primary">Применить</button>
+            <button type="button" className="secondary" onClick={reset}>
+              Сбросить
+            </button>
           </div>
-        </div>
+        </form>
+        {validation && (
+          <p role="alert" className="error">
+            {validation}
+          </p>
+        )}
       </Panel>
       <Resource resource={resource}>
         {data && (
