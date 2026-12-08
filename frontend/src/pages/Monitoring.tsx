@@ -7,6 +7,7 @@ import {
   type TokenSource,
 } from "../types";
 import { Empty, Panel, Resource, number, useResource } from "../ui";
+import { TokenChart } from "../components/TokenChart";
 
 function period(days: number) {
   const to = new Date();
@@ -35,6 +36,13 @@ export function Monitoring() {
             <Metric label="Completion" value={number(data.totals.completion_tokens)} />
             <Metric label="Запросов" value={number(data.totals.requests)} />
           </div>
+          <Panel title="Динамика расхода токенов">
+            {data.series.length ? (
+              <TokenChart points={data.series} />
+            ) : (
+              <Empty>За выбранный период запросов с токенами нет.</Empty>
+            )}
+          </Panel>
           <Panel title="Источник данных о токенах">
             <SourceBreakdown breakdown={data.token_source_breakdown} />
           </Panel>
