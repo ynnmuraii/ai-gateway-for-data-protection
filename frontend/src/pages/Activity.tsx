@@ -7,6 +7,7 @@ import {
   categoryLabels,
   stateLabels,
   states,
+  tokenSourceLabels,
   type Action,
   type ActivePolicy,
   type AuditEvent,
@@ -327,6 +328,27 @@ export function Audit() {
         }
       >
         <ErrorBox error={exportTask.error} />
+        {!!resource.data?.items.length && (
+          <p className="token-summary">
+            Токены на странице:{" "}
+            <strong className="numeric">
+              {number(
+                resource.data.items.reduce(
+                  (sum, event) => sum + (event.total_tokens ?? 0),
+                  0,
+                ),
+              )}
+            </strong>{" "}
+            · оценено:{" "}
+            <strong className="numeric">
+              {number(
+                resource.data.items.filter(
+                  (event) => event.token_source === "estimated",
+                ).length,
+              )}
+            </strong>
+          </p>
+        )}
         <Resource resource={resource}>
           {resource.data?.items.length ? (
             <div className="table-wrap">
@@ -337,6 +359,7 @@ export function Audit() {
                     <th>Решение</th>
                     <th>Состояние</th>
                     <th>Обнаружено</th>
+                    <th>Токены</th>
                     <th>Провайдер / время</th>
                     <th>
                       <span className="sr-only">Действия</span>
@@ -358,6 +381,12 @@ export function Audit() {
                       <td>{stateLabels[event.state] ?? event.state}</td>
                       <td>
                         {event.findings.reduce((sum, f) => sum + f.count, 0)}
+                      </td>
+                      <td className="numeric">
+                        {event.total_tokens == null
+                          ? "—"
+                          : number(event.total_tokens)}
+                        <small>{tokenSourceLabels[event.token_source ?? "none"]}</small>
                       </td>
                       <td>
                         {event.provider_label}
@@ -444,6 +473,22 @@ export function Audit() {
             <Detail
               label="Код ошибки"
               value={selected.safe_error_code ?? "—"}
+            />
+            <Detail
+              label="Токены prompt / completion"
+              value={
+                selected.total_tokens == null
+                  ? "—"
+                  : `${number(selected.prompt_tokens ?? 0)} / ${number(selected.completion_tokens ?? 0)}`
+              }
+            />
+            <Detail
+              label="Всего токенов"
+              value={selected.total_tokens == null ? "—" : number(selected.total_tokens)}
+            />
+            <Detail
+              label="Источник токенов"
+              value={tokenSourceLabels[selected.token_source ?? "none"]}
             />
             {selected.outcome_deadline_at && (
               <Detail
