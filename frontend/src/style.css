@@ -18,6 +18,8 @@
   --primary-ink: #1b1b1b;
   --danger: #f4a7a7;
   --radius: 12px;
+  --c1: #7ca8e8;
+  --c2: #7bc496;
   font-size: 14px;
   scrollbar-color: #606060 transparent;
   scrollbar-width: thin;
@@ -216,6 +218,19 @@ td small {display: block; font-size: 11px; margin-top: 4px;}
 .dictionary-choices small {display: block; margin-top: 3px; font-size: 11px;}
 .entries-head {display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 22px 0 14px;}
 .entries-head h3 {margin: 0;}
+.token-chart {margin: 0;}
+.token-chart svg {display: block; width: 100%; height: auto; color: var(--muted);}
+.token-chart-grid {stroke: var(--line); stroke-width: 1;}
+.token-chart-axis {fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums;}
+.token-chart-prompt {fill: var(--c1);}
+.token-chart-completion {fill: var(--c2);}
+.token-chart-bar {outline: none; cursor: default;}
+.token-chart-bar:focus-visible rect {stroke: var(--ink); stroke-width: 2;}
+.token-chart-legend {display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 12px; color: var(--muted); font-size: 12px;}
+.token-chart-swatch {display: inline-block; width: 10px; height: 10px; border-radius: 3px;}
+.token-chart-swatch.prompt {background: var(--c1);}
+.token-chart-swatch.completion {background: var(--c2);}
+.token-chart-tooltip {margin-left: auto; color: var(--ink); font-variant-numeric: tabular-nums;}
 .entries-head button {font-size: 12px;}
 .dictionary-entries {display: flex; flex-direction: column; gap: 10px;}
 .entry-row {display: flex; gap: 8px; align-items: center;}
