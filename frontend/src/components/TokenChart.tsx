@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { number } from "../ui";
 import type { TokenSeriesPoint } from "../types";
 
@@ -30,7 +30,16 @@ export function TokenChart({
   label?: string;
 }) {
   const titleId = useId();
+  const groupRef = useRef<SVGGElement>(null);
   const [active, setActive] = useState<number | null>(null);
+  const move = (event: KeyboardEvent<SVGGElement>) => {
+    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    const next = Math.min(points.length - 1, Math.max(0, (active ?? 0) + step));
+    setActive(next);
+    groupRef.current?.querySelectorAll<SVGGElement>(".token-chart-bar")[next]?.focus();
+  };
   if (!points.length) return null;
   const max = niceMax(Math.max(...points.map((p) => p.total_tokens), 1));
   const plotWidth = WIDTH - PAD.left - PAD.right;
@@ -73,6 +82,7 @@ export function TokenChart({
           return (
             <g
               key={point.key}
+              ref={index === 0 ? groupRef : undefined}
               className="token-chart-bar"
               tabIndex={0}
               role="group"
@@ -81,6 +91,7 @@ export function TokenChart({
               onMouseLeave={() => setActive(null)}
               onFocus={() => setActive(index)}
               onBlur={() => setActive(null)}
+              onKeyDown={move}
             >
               <rect
                 className="token-chart-prompt"
