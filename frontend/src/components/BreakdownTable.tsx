@@ -51,7 +51,7 @@ export function BreakdownTable({
     }
   };
   return (
-    <div className="table-wrap">
+    <div className="table-wrap" tabIndex={0} role="group" aria-label={caption}>
       <table>
         <caption className="sr-only">{caption}</caption>
         <thead>

@@ -348,6 +348,13 @@ td.numeric {text-align: right; font-variant-numeric: tabular-nums; white-space: 
   .details {grid-template-columns: 105px minmax(0, 1fr); gap: 10px;}
   .toast {left: 50%; bottom: 16px; width: max-content;}
   .pagination {gap: 8px; flex-wrap: wrap;}
+  .token-chart {overflow: hidden;}
+  .token-chart svg {min-width: 0;}
+  .token-chart-legend {gap: 6px 8px;}
+  .token-chart-tooltip {margin-left: 0; flex-basis: 100%;}
+  .sort-button {min-height: 34px; padding: 5px 8px;}
+  td.numeric {white-space: normal;}
+  .token-summary {overflow-wrap: anywhere;}
 }
 @media (pointer: coarse) {
   button, .button, input:not([type="checkbox"]), select, textarea {min-height: 44px;}
@@ -356,6 +363,15 @@ td.numeric {text-align: right; font-variant-numeric: tabular-nums; white-space: 
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {animation: none !important; transition: none !important; scroll-behavior: auto !important;}
+  .token-chart-bar, .token-chart-bar rect {transition: none !important;}
+}
+@media (max-width: 390px) {
+  .page-body {padding: 16px 12px;}
+  .panel {padding: 14px;}
+  .metrics {grid-template-columns: minmax(0, 1fr); gap: 12px;}
+  .metric > strong {font-size: 22px;}
+  .token-chart-legend {font-size: 11px;}
+  th, td {padding: 10px 6px;}
 }
 @media (forced-colors: active) {
   .badge, .version-item, .primary, .secondary, .panel {border: 1px solid CanvasText;}
