@@ -8,9 +8,12 @@ from collections import deque
 from dataclasses import dataclass, field
 
 from .analyzer import Detector
+from .experimental import ExperimentalPrivacyFilter
 from .types import DetectorError, validate_messages
 
 
+def _experimental_factory():
+    return ExperimentalPrivacyFilter(Detector())
 def _child(connection, factory):
     logging.disable(logging.CRITICAL)
     try:
@@ -84,6 +87,8 @@ class DetectorPool:
         detector_factory=Detector,
     ):
         if settings is not None:
+            if detector_factory is Detector and getattr(settings, "experimental_privacy_filter", False):
+                detector_factory = _experimental_factory
             workers, queue_size = settings.detector_workers, settings.detector_queue_size
             timeout_seconds = settings.detector_timeout_seconds
             queue_timeout_seconds = settings.detector_queue_timeout_seconds

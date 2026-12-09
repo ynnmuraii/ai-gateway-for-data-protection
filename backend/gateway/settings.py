@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     detector_queue_timeout_seconds: float = 5
     max_request_bytes: int = 262144
     trusted_proxy_cidrs: str = ""
+    experimental_privacy_filter: bool = False
 
     def resolve_identity_secret(self, ref: str) -> str:
         if ref != self.identity_secret_ref or not self.identity_secret:
