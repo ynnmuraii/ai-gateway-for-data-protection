@@ -6,14 +6,30 @@ import sys
 import time
 from collections import deque
 from dataclasses import dataclass, field
+from functools import partial
 
 from .analyzer import Detector
-from .experimental import ExperimentalPrivacyFilter
+from .experimental import ExperimentalPrivacyFilter, OpenAIPrivacyFilterAdapter
 from .types import DetectorError, validate_messages
 
 
-def _experimental_factory():
-    return ExperimentalPrivacyFilter(Detector())
+def _experimental_factory(
+    opf_checkpoint_path: str = "",
+    opf_device: str = "cpu",
+    opf_decode_mode: str = "viterbi",
+):
+    adapters = []
+    if opf_checkpoint_path:
+        adapters.append(
+            OpenAIPrivacyFilterAdapter(
+                opf_checkpoint_path,
+                device=opf_device,
+                decode_mode=opf_decode_mode,
+            )
+        )
+    return ExperimentalPrivacyFilter(Detector(), adapters=adapters)
+
+
 def _child(connection, factory):
     logging.disable(logging.CRITICAL)
     try:
@@ -88,8 +104,16 @@ class DetectorPool:
     ):
         if settings is not None:
             if detector_factory is Detector and getattr(settings, "experimental_privacy_filter", False):
-                detector_factory = _experimental_factory
-            workers, queue_size = settings.detector_workers, settings.detector_queue_size
+                opf_checkpoint_path = getattr(settings, "opf_checkpoint_path", "")
+                if opf_checkpoint_path:
+                    detector_factory = partial(
+                        _experimental_factory,
+                        opf_checkpoint_path=opf_checkpoint_path,
+                        opf_device=getattr(settings, "opf_device", "cpu"),
+                        opf_decode_mode=getattr(settings, "opf_decode_mode", "viterbi"),
+                    )
+                else:
+                    detector_factory = _experimental_factory
             timeout_seconds = settings.detector_timeout_seconds
             queue_timeout_seconds = settings.detector_queue_timeout_seconds
         if (

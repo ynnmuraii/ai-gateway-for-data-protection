@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     max_request_bytes: int = 262144
     trusted_proxy_cidrs: str = ""
     experimental_privacy_filter: bool = False
+    opf_checkpoint_path: str = ""
+    opf_device: str = "cpu"
+    opf_decode_mode: str = "viterbi"
 
     def resolve_identity_secret(self, ref: str) -> str:
         if ref != self.identity_secret_ref or not self.identity_secret:
