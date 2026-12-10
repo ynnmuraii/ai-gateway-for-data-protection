@@ -36,3 +36,4 @@ spaCy-пакеты RU/EN загружаются локально в режиме
 ## Экспериментальный профиль Privacy Filter и абляционное исследование (H1–H4)
 
 Опциональный профиль `GATEWAY_EXPERIMENTAL_PRIVACY_FILTER=true` (по умолчанию `false`) подключает `ExperimentalPrivacyFilter`: восстановление немаркированных ИНН/СНИЛС по расширенным контекстным маркерам с проверкой контрольных сумм ФНС/ПФР и локальный spaCy NER для оценки косвенных сущностей. Воспроизводимый абляционный и состязательный прогон: `uv run python scripts/evaluate-ablation.py --check`.
+При наличии локального чекпоинта OpenAI Privacy Filter (без сетевых загрузок) `GATEWAY_OPF_CHECKPOINT_PATH` (а также `GATEWAY_OPF_DEVICE`, `GATEWAY_OPF_DECODE_MODE`) подключает `OpenAIPrivacyFilterAdapter` в `ExperimentalPrivacyFilter`. Эмпирический бенчмарк воспроизводится скриптом `scripts/evaluate-openai-privacy-filter.py`.
