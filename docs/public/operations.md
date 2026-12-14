@@ -8,7 +8,7 @@
 
 На сервере должны быть заранее установлены Docker Compose, nginx и действующий Let's Encrypt-сертификат для домена. Playbook не устанавливает пакеты, Docker или сертификаты. Ansible подключается по SSH через `ssh-agent`; inventory содержит только адрес и пользователя.
 
-Секреты GitHub Environment `production`:
+Секреты могут находиться на уровне репозитория или в GitHub Environment `production` — работают оба варианта:
 
 | Secret | Назначение |
 |---|---|
@@ -25,6 +25,7 @@
 | `WEBUI_SECRET_KEY` | секрет Open WebUI |
 | `WEBUI_ADMIN_PASSWORD` | пароль админа Open WebUI при первой настройке |
 | `WEBUI_USER_PASSWORD` | пароль демо-пользователя Open WebUI |
+| `BACKUP_ENCRYPTION_KEY` | ключ шифрования резервных копий PostgreSQL (≥16 символов; рекомендуется 32+ случайных байта) |
 
 `GATEWAY_DATABASE_URL` и `GATEWAY_INSTALL_DATABASE_URL` не являются отдельными секретами: Ansible собирает их из паролей БД. Нечувствительные параметры (домены, порты, provider base URL/model, email’ы) лежат в `deploy/ansible/host_vars/gateway/main.yml`.
 
