@@ -103,7 +103,11 @@ services:
       test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:80/health/live]
       interval: 10s
       timeout: 5s
-      retries: 6
+      # Must exceed the gateway-recreation window of a deploy (install +
+      # detector upgrade stops the gateway for ~1 min): otherwise the proxy
+      # flips to unhealthy mid-deploy and `docker compose up --wait` aborts
+      # even though it recovers a few seconds later.
+      retries: 30
     restart: unless-stopped
 
   connect-openwebui:
